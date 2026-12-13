@@ -1,0 +1,1703 @@
+{
+  "schema_version": 2,
+  "course_id": "H5",
+  "module_no": 3,
+  "title": "Ensemble",
+  "estimated_minutes": 105,
+  "learning_outcomes": [
+    "Menjelaskan mengapa ensemble menurunkan galat dan kapan tidak",
+    "Membandingkan bagging, boosting, dan penggabungan keluarga model dengan bobot",
+    "Membangun stacking dengan benar dan membedakan efek ensemble pada bias dan varians"
+  ],
+  "lesson_count": 3,
+  "exercise_count": 12,
+  "practice_preview": {
+    "lesson_id": "H5-03-1",
+    "exercise_id": "H5-03-1-ex4",
+    "level_label": "Tantangan",
+    "code_preview": "def varians_rata(var, rho, k):\n    ..."
+  },
+  "lessons": [
+    {
+      "lesson_id": "H5-03-1",
+      "title": "Mengapa ensemble bekerja: rata rata, bagging, model stabil, dan perkiraan di luar kantong",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menjelaskan mengapa merata ratakan model menurunkan galat dan kapan tidak",
+        "Menjalankan bagging pada pohon dan membaca hasilnya",
+        "Membedakan model yang diuntungkan dan tidak diuntungkan oleh bagging",
+        "Memakai perkiraan di luar kantong sebagai ukuran kualitas"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Banyak model lebih baik dari satu",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Banyak model lebih baik dari satu\n\nEnsemble adalah gabungan beberapa model yang prediksinya dirata ratakan, diberi suara, atau dikombinasikan oleh model lain. Hampir semua juara kompetisi data tabular memakai ensemble, dan banyak sistem produksi juga. Alasannya sederhana tetapi punya syarat: ensemble membantu bila anggotanya membuat galat yang berbeda."
+            },
+            {
+              "type": "text",
+              "markdown": "## Dasar matematika singkat\n\nMisalkan setiap anggota membuat galat dengan varians yang sama. Bila galat antar anggota tidak berkorelasi, varians rata rata dari k anggota adalah varians satu anggota dibagi k. Bila galatnya berkorelasi sebesar rho, varians rata rata adalah varians dikali rho ditambah satu dikurangi rho dibagi k. Korelasi menjadi batas bawah yang tidak dapat dilampaui dengan menambah anggota."
+            },
+            {
+              "type": "code_example",
+              "filename": "variansi_rata_rata.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nprint(\"k prediktor dengan galat sama besar tetapi berkorelasi rho satu sama lain, MSE rata rata prediktor lawan MSE satu prediktor, simulasi seratus ribu titik, nilai sebenarnya nol\")\nprint(\"rho | MSE satu prediktor | k sama dengan dua | k sama dengan lima | k sama dengan dua puluh\")\nr = np.random.default_rng(0)\nfor rho in (0.0, 0.3, 0.7, 1.0):\n    out = []\n    for k in (1, 2, 5, 20):\n        z = r.normal(0, 1, 100000)\n        e = np.sqrt(rho) * z[:, None] + np.sqrt(1 - rho) * r.normal(0, 1, (100000, k))\n        out.append(np.mean(e.mean(1) ** 2))\n    print(rho, round(float(out[0]), 3), *[round(float(v), 3) for v in out[1:]])",
+              "expected_output_note": "k prediktor dengan galat sama besar tetapi berkorelasi rho satu sama lain, MSE rata rata prediktor lawan MSE satu prediktor, simulasi seratus ribu titik, nilai sebenarnya nol\nrho | MSE satu prediktor | k sama dengan dua | k sama dengan lima | k sama dengan dua puluh\n0.0 1.005 0.501 0.2 0.05\n0.3 1.001 0.647 0.441 0.337\n0.7 1.005 0.845 0.765 0.716\n1.0 0.99 1.001 0.992 1.006",
+              "explanation": "Kode mensimulasikan k prediktor dengan galat berukuran sama tetapi berkorelasi rho satu sama lain. Galat kuadrat rata rata dari rata rata prediktor dihitung untuk k sama dengan satu, dua, lima, dan dua puluh, pada korelasi nol, nol koma tiga, nol koma tujuh, dan satu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca simulasi variansi\n\nTanpa korelasi galat turun mengikuti satu per k: sekitar nol koma lima nol satu pada dua anggota, nol koma dua pada lima, dan nol koma nol lima pada dua puluh. Dengan korelasi nol koma tiga turun hanya ke sekitar nol koma enam empat tujuh, nol koma empat empat satu, dan nol koma tiga tiga tujuh. Dengan korelasi nol koma tujuh ke sekitar nol koma delapan empat lima, nol koma tujuh enam lima, dan nol koma tujuh satu enam."
+            },
+            {
+              "type": "text",
+              "markdown": "## Korelasi satu\n\nBila semua anggota membuat galat yang sama persis, rata rata tidak membantu sama sekali: galat tetap sekitar satu pada semua jumlah anggota. Ini sebabnya sepuluh salinan dari model yang sama tidak berguna, dan sebabnya keragaman anggota menjadi syarat utama. Angka ini cocok dengan rumus karena galat dibuat dari komponen bersama dan komponen mandiri."
+            },
+            {
+              "type": "text",
+              "markdown": "## Bagging\n\nBagging membuat keragaman dengan melatih tiap anggota pada sampel bootstrap, yaitu sampel dengan pengembalian dari data latih. Tiap sampel berisi sekitar enam puluh tiga persen butir unik. Prediksi akhir adalah rata rata prediksi seluruh anggota. Model yang dipakai biasanya pohon dalam, karena pohon mudah berubah bila datanya sedikit berubah."
+            },
+            {
+              "type": "code_example",
+              "filename": "bagging_pohon.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.tree import DecisionTreeClassifier\nprint(\"pohon keputusan tunggal dalam lawan kumpulan pohon bootstrap yang dirata ratakan, AUC uji, tiga ratus butir latih, rata rata sepuluh ulangan\")\nprint(\"jumlah pohon | AUC uji\")\nks = (1, 5, 25, 100)\nres = {k: [] for k in ks}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 6))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.0, 0.0, 0.0]) + 0.8 * np.sin(2 * X[:, 3])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(300)\n    Xt, yt = buat(3000)\n    P = []\n    for t in range(100):\n        i = r.integers(0, 300, 300)\n        P.append(DecisionTreeClassifier(random_state=t).fit(X[i], y[i]).predict_proba(Xt)[:, 1])\n    for k in ks:\n        res[k].append(roc_auc_score(yt, np.mean(P[:k], axis=0)))\nfor k in ks:\n    print(k, round(float(np.mean(res[k])), 3))",
+              "expected_output_note": "pohon keputusan tunggal dalam lawan kumpulan pohon bootstrap yang dirata ratakan, AUC uji, tiga ratus butir latih, rata rata sepuluh ulangan\njumlah pohon | AUC uji\n1 0.626\n5 0.706\n25 0.745\n100 0.755",
+              "explanation": "Kode melatih pohon keputusan dalam pada tiga ratus butir dengan sampel bootstrap, lalu merata ratakan probabilitas satu, lima, dua puluh lima, dan seratus pohon. AUC dihitung pada tiga ribu butir uji, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca bagging pohon\n\nSatu pohon dalam memberi AUC sekitar nol koma enam dua enam. Lima pohon naik ke sekitar nol koma tujuh nol enam, dua puluh lima ke sekitar nol koma tujuh empat lima, dan seratus ke sekitar nol koma tujuh lima lima. Kenaikannya terbesar pada penambahan awal dan melambat setelah itu."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa sepuluh salinan model yang sama tidak berguna?",
+            "options": [
+              "Galatnya berkorelasi sempurna sehingga rata rata tidak menurunkan galat",
+              "Salinan lebih lambat"
+            ],
+            "answer_index": 0,
+            "explanation": "Pada korelasi satu, galat tetap sekitar satu untuk semua jumlah anggota.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Arti bagging pohon",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Arti bagging pohon\n\nSeratus pohon menaikkan AUC sekitar tiga belas poin dari satu pohon, tanpa mengubah jenis model. Penambahan dari dua puluh lima ke seratus pohon hanya sekitar satu poin, sehingga biaya empat kali lipat memberi keuntungan kecil. Hutan acak menambah satu hal lagi, yaitu memilih subset fitur di tiap pemisahan, supaya pohon makin tidak berkorelasi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Tidak semua model diuntungkan\n\nBagging mengurangi varians, bukan bias. Model yang sudah stabil, yang hasilnya hampir tidak berubah bila datanya sedikit berubah, tidak banyak diuntungkan. Regresi logistik adalah contoh model stabil, sedangkan pohon dalam adalah contoh model tidak stabil."
+            },
+            {
+              "type": "code_example",
+              "filename": "bagging_stabil.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.tree import DecisionTreeClassifier\nprint(\"bagging pada model stabil lawan model tidak stabil, selisih AUC bagging dikurangi tunggal, empat ratus butir latih, lima puluh bootstrap, rata rata sepuluh ulangan\")\nprint(\"model | AUC tunggal | AUC bagging | selisih\")\nres = {\"regresi logistik\": [], \"pohon dalam\": [], \"pohon kedalaman tiga\": []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 6))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.3, 0, 0]) + 0.5 * np.sin(2 * X[:, 4])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(400)\n    Xt, yt = buat(3000)\n    fs = {\"regresi logistik\": lambda t: LogisticRegression(max_iter=500), \"pohon dalam\": lambda t: DecisionTreeClassifier(random_state=t), \"pohon kedalaman tiga\": lambda t: DecisionTreeClassifier(max_depth=3, random_state=t)}\n    for k, f in fs.items():\n        a = roc_auc_score(yt, f(0).fit(X, y).predict_proba(Xt)[:, 1])\n        P = []\n        for t in range(50):\n            i = r.integers(0, 400, 400)\n            P.append(f(t).fit(X[i], y[i]).predict_proba(Xt)[:, 1])\n        b = roc_auc_score(yt, np.mean(P, axis=0))\n        res[k].append((a, b, b - a))\nfor k, v in res.items():\n    print(k, *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "bagging pada model stabil lawan model tidak stabil, selisih AUC bagging dikurangi tunggal, empat ratus butir latih, lima puluh bootstrap, rata rata sepuluh ulangan\nmodel | AUC tunggal | AUC bagging | selisih\nregresi logistik 0.799 0.799 0.0\npohon dalam 0.619 0.75 0.131\npohon kedalaman tiga 0.701 0.767 0.066",
+              "explanation": "Kode membandingkan AUC satu model dengan AUC rata rata lima puluh model bootstrap untuk regresi logistik, pohon dalam, dan pohon kedalaman tiga, pada empat ratus butir latih. AUC dihitung pada tiga ribu butir uji, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca model stabil\n\nRegresi logistik sekitar nol koma tujuh sembilan sembilan baik tunggal maupun bagging, selisih nol. Pohon dalam naik dari sekitar nol koma enam satu sembilan ke nol koma tujuh lima nol, selisih sekitar nol koma satu tiga satu. Pohon kedalaman tiga naik dari sekitar nol koma tujuh nol satu ke nol koma tujuh enam tujuh, selisih sekitar nol koma nol enam enam."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti model stabil\n\nSemakin tidak stabil modelnya, semakin besar keuntungan bagging. Pohon dalam yang menghafal data mendapat keuntungan terbesar, pohon dangkal yang lebih stabil mendapat setengahnya, dan regresi logistik tidak mendapat apa apa. Pada contoh ini regresi logistik tunggal sekitar nol koma tujuh sembilan sembilan masih lebih baik dari bagging pohon dalam sekitar nol koma tujuh lima nol. Bagging memperbaiki model yang buruk karena varians, tetapi tidak selalu melampaui model yang lebih cocok."
+            },
+            {
+              "type": "text",
+              "markdown": "## Perkiraan di luar kantong\n\nKarena tiap pohon hanya melihat sekitar enam puluh tiga persen butir, sekitar tiga puluh tujuh persen sisanya, disebut di luar kantong, tidak dilihat pohon itu. Prediksi tiap butir dari pohon yang tidak melihatnya dapat dirata ratakan menjadi perkiraan kualitas yang tidak memerlukan data uji terpisah."
+            },
+            {
+              "type": "code_example",
+              "filename": "perkiraan_oob.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"hutan acak, AUC dari prediksi di luar kantong dibandingkan dengan AUC pada data uji terpisah, rata rata sepuluh ulangan\")\nprint(\"jumlah butir latih | AUC luar kantong | AUC uji | AUC pada data latih sendiri\")\nfor n in (200, 800, 3000):\n    res = []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(m):\n            X = r.normal(0, 1, (m, 6))\n            z = X @ np.array([1.0, 0.8, 0.6, 0.3, 0, 0]) + 0.5 * np.sin(2 * X[:, 4])\n            return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n        X, y = buat(n)\n        Xt, yt = buat(3000)\n        rf = RandomForestClassifier(60, oob_score=True, random_state=s, n_jobs=1).fit(X, y)\n        res.append((roc_auc_score(y, rf.oob_decision_function_[:, 1]), roc_auc_score(yt, rf.predict_proba(Xt)[:, 1]), roc_auc_score(y, rf.predict_proba(X)[:, 1])))\n    print(n, *[round(float(a), 3) for a in np.mean(res, axis=0)])",
+              "expected_output_note": "hutan acak, AUC dari prediksi di luar kantong dibandingkan dengan AUC pada data uji terpisah, rata rata sepuluh ulangan\njumlah butir latih | AUC luar kantong | AUC uji | AUC pada data latih sendiri\n200 0.733 0.744 1.0\n800 0.757 0.768 1.0\n3000 0.763 0.775 1.0",
+              "explanation": "Kode melatih hutan acak seratus pohon dengan perkiraan di luar kantong pada dua ratus, delapan ratus, dan tiga ribu butir latih. AUC dari prediksi di luar kantong dibandingkan dengan AUC pada tiga ribu butir uji terpisah dan dengan AUC pada data latih sendiri, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca perkiraan di luar kantong\n\nAUC di luar kantong sekitar nol koma tujuh tiga tiga, nol koma tujuh lima tujuh, dan nol koma tujuh enam tiga pada tiga ukuran data. AUC uji sekitar nol koma tujuh empat empat, nol koma tujuh enam delapan, dan nol koma tujuh tujuh lima. AUC pada data latih sendiri adalah satu koma nol pada semuanya karena model menghafal."
+            }
+          ],
+          "quick_check": {
+            "question": "Berapa kenaikan AUC dari satu pohon dalam ke seratus pohon bootstrap pada contoh ini?",
+            "options": [
+              "Sekitar nol",
+              "Sekitar tiga belas poin"
+            ],
+            "answer_index": 1,
+            "explanation": "AUC naik dari sekitar nol koma enam dua enam ke nol koma tujuh lima lima.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Arti perkiraan di luar kantong",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Arti perkiraan di luar kantong\n\nPerkiraan di luar kantong sedikit lebih rendah daripada AUC uji, sekitar satu poin. Kemungkinan penyebabnya adalah tiap butir dinilai oleh hanya sekitar sepertiga pohon sehingga prediksinya lebih berderau, tetapi hal itu tidak diperiksa. Pelajaran praktisnya: perkiraan ini cukup dekat untuk pemeriksaan cepat, dan AUC pada data latih tidak boleh dipakai sama sekali."
+            },
+            {
+              "type": "text",
+              "markdown": "## Biaya ensemble\n\nEnsemble tidak gratis. Waktu pelatihan dan prediksi naik kira kira sebanding dengan jumlah anggota, memori ikut naik, dan model menjadi lebih sulit dijelaskan. Keuntungan melambat seiring bertambahnya anggota, seperti terlihat pada kurva bagging di atas."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memilih jumlah anggota\n\nPilih jumlah anggota dengan melihat kurva kualitas terhadap jumlah anggota pada data validasi. Berhenti ketika kenaikan kurang dari ketidakpastian pengukuran atau kurang dari nilai yang sepadan dengan biaya tambahan. Hutan dengan seratus sampai lima ratus pohon sering sudah cukup, tetapi angka itu harus dicek pada datamu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengukur keragaman\n\nKeragaman anggota dapat diukur langsung. Hitung korelasi antara galat dua model pada data validasi, atau seberapa sering keduanya memberi keputusan berbeda. Anggota yang korelasinya sangat tinggi menambah biaya tanpa menambah banyak informasi, dan lebih baik diganti dengan model dari keluarga lain atau dengan fitur yang berbeda. Pelajaran kedua memberi contoh pengukuran ini pada tiga keluarga model."
+            },
+            {
+              "type": "text",
+              "markdown": "## Hutan acak sebagai bagging yang diperbaiki\n\nHutan acak sering dianggap model tersendiri, padahal ia bagging pohon dengan satu tambahan: tiap pemisahan hanya mempertimbangkan sebagian fitur yang dipilih acak. Tambahan itu menurunkan korelasi antar pohon, sehingga rata rata lebih efektif. Karena itu hutan acak biasanya mengalahkan bagging pohon biasa dengan jumlah pohon yang sama, dan tetap menjadi pembanding yang kuat sebelum mencoba yang lebih rumit."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dan angka adalah rata rata sepuluh ulangan dengan benih tetap. Simulasi variansi memakai galat Gaussian yang saya bangun dari komponen bersama. Pada data nyata korelasi galat antar model tidak diketahui dan harus diukur dari prediksi pada data validasi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: menggabungkan model yang hampir identik, mengira menambah anggota selalu membantu, memakai bagging pada model yang sudah stabil dan berharap banyak, dan melaporkan kualitas dari data latih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nRata rata menurunkan varians sampai batas yang ditentukan korelasi galat. Bagging menciptakan keragaman lewat bootstrap dan paling membantu model tidak stabil. Perkiraan di luar kantong memberi ukuran kualitas tanpa data uji. Biaya ensemble naik sebanding dengan jumlah anggota."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa bagging tidak membantu regresi logistik pada contoh ini?",
+            "options": [
+              "Model itu stabil sehingga variansnya sudah kecil",
+              "Regresi logistik tidak punya data"
+            ],
+            "answer_index": 0,
+            "explanation": "Selisih AUC bagging dan tunggal sekitar nol.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-03-1-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `rata_prediksi(daftar)` yang menerima daftar prediksi dari beberapa model, tiap prediksi berupa daftar bilangan dengan panjang sama, dan mengembalikan rata rata per posisi dibulatkan tiga desimal.",
+          "note": "Kembalikan daftar kosong bila `daftar` kosong.",
+          "filename": "solution.py",
+          "starter_code": "def rata_prediksi(daftar):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "rata_prediksi([[1, 2], [3, 4]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_prediksi([[1, 2], [3, 4]]) == [2.0, 3.0]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "rata_prediksi([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_prediksi([]) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "rata_prediksi([[0.5, 0.25]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_prediksi([[0.5, 0.25]]) == [0.5, 0.25]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "rata_prediksi([[1], [2], [2]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_prediksi([[1], [2], [2]]) == [1.667]"
+              }
+            ]
+          },
+          "hint": "Jumlahkan per posisi lalu bagi dengan banyak model.",
+          "solution": "def rata_prediksi(daftar):\n    if not daftar:\n        return []\n    n = len(daftar)\n    return [round(sum(p[i] for p in daftar) / n, 3) for i in range(len(daftar[0]))]",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-03-1-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `bootstrap_indeks(acak, n)` yang mengubah daftar bilangan acak `a` di antara nol dan satu menjadi indeks `min(int(a * n), n - 1)`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def bootstrap_indeks(acak, n):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bootstrap_indeks([0.0, 0.5, 0.99], 4)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bootstrap_indeks([0.0, 0.5, 0.99], 4) == [0, 2, 3]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bootstrap_indeks([], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bootstrap_indeks([], 3) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bootstrap_indeks([1.0], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bootstrap_indeks([1.0], 3) == [2]"
+              }
+            ]
+          },
+          "hint": "Batasi indeks agar tidak melebihi n dikurangi satu.",
+          "solution": "def bootstrap_indeks(acak, n):\n    return [min(int(a * n), n - 1) for a in acak]",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-03-1-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `oob_indeks(indeks, n)` yang mengembalikan indeks dari nol sampai `n - 1` yang tidak muncul pada daftar `indeks`, dalam urutan naik.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def oob_indeks(indeks, n):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "oob_indeks([0, 0, 2], 4)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert oob_indeks([0, 0, 2], 4) == [1, 3]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "oob_indeks([], 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert oob_indeks([], 2) == [0, 1]"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "oob_indeks([0, 1], 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert oob_indeks([0, 1], 2) == []"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "oob_indeks([5], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert oob_indeks([5], 3) == [0, 1, 2]"
+              }
+            ]
+          },
+          "hint": "Ubah daftar menjadi himpunan agar pencarian cepat.",
+          "solution": "def oob_indeks(indeks, n):\n    ada = set(indeks)\n    return [i for i in range(n) if i not in ada]",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-03-1-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `varians_rata(var, rho, k)` yang mengembalikan varians rata rata `k` prediktor dengan varians masing masing `var` dan korelasi antar galat `rho`, yaitu `var * (rho + (1 - rho) / k)` dibulatkan empat desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def varians_rata(var, rho, k):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "varians_rata(1, 0, 4)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert varians_rata(1, 0, 4) == 0.25"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "varians_rata(1, 1, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert varians_rata(1, 1, 10) == 1.0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "varians_rata(2, 0.5, 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert varians_rata(2, 0.5, 2) == 1.5"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "varians_rata(1, 0.3, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert varians_rata(1, 0.3, 5) == 0.44"
+              }
+            ]
+          },
+          "hint": "Korelasi satu membuat jumlah anggota tidak berpengaruh.",
+          "solution": "def varians_rata(var, rho, k):\n    return round(var * (rho + (1 - rho) / k), 4)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Mengapa sepuluh salinan model yang sama tidak berguna?",
+          "code": null,
+          "options": [
+            {
+              "label": "Galatnya berkorelasi sempurna sehingga rata rata tidak menurunkan galat",
+              "description": ""
+            },
+            {
+              "label": "Salinan lebih lambat",
+              "description": ""
+            },
+            {
+              "label": "Salinan memakai data berbeda",
+              "description": ""
+            },
+            {
+              "label": "Galatnya negatif",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Korelasi.",
+          "explanation": "Pada korelasi satu, galat tetap sekitar satu untuk semua jumlah anggota."
+        },
+        {
+          "q": "Berapa kenaikan AUC dari satu pohon dalam ke seratus pohon bootstrap pada contoh ini?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar tiga belas poin",
+              "description": ""
+            },
+            {
+              "label": "Sekitar nol",
+              "description": ""
+            },
+            {
+              "label": "Sekitar satu poin",
+              "description": ""
+            },
+            {
+              "label": "Turun",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan dua ujung kurva.",
+          "explanation": "AUC naik dari sekitar nol koma enam dua enam ke nol koma tujuh lima lima."
+        },
+        {
+          "q": "Mengapa bagging tidak membantu regresi logistik pada contoh ini?",
+          "code": null,
+          "options": [
+            {
+              "label": "Model itu stabil sehingga variansnya sudah kecil",
+              "description": ""
+            },
+            {
+              "label": "Regresi logistik tidak punya data",
+              "description": ""
+            },
+            {
+              "label": "Bootstrap gagal",
+              "description": ""
+            },
+            {
+              "label": "AUC tidak berlaku",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Stabil.",
+          "explanation": "Selisih AUC bagging dan tunggal sekitar nol."
+        },
+        {
+          "q": "Berapa persen butir yang kira kira ada di luar kantong tiap pohon?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar tiga puluh tujuh persen",
+              "description": ""
+            },
+            {
+              "label": "Sekitar sembilan puluh persen",
+              "description": ""
+            },
+            {
+              "label": "Sekitar sepuluh persen",
+              "description": ""
+            },
+            {
+              "label": "Nol",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Satu dikurangi enam puluh tiga.",
+          "explanation": "Sampel bootstrap berisi sekitar enam puluh tiga persen butir unik."
+        },
+        {
+          "q": "Mengapa AUC pada data latih sendiri tidak boleh dipakai pada hutan acak?",
+          "code": null,
+          "options": [
+            {
+              "label": "Model menghafal sehingga nilainya satu",
+              "description": ""
+            },
+            {
+              "label": "Terlalu rendah",
+              "description": ""
+            },
+            {
+              "label": "Tidak dapat dihitung",
+              "description": ""
+            },
+            {
+              "label": "Bergantung pada benih",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Hafal.",
+          "explanation": "AUC latih sekitar satu koma nol pada semua ukuran data."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menggabungkan model yang hampir identik. Lebih baik: Pastikan anggota membuat galat berbeda, ukur korelasi galat pada data validasi.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menggabungkan model yang hampir identik.",
+          "fix": "Pastikan anggota membuat galat berbeda, ukur korelasi galat pada data validasi."
+        },
+        {
+          "mistake": "Mengira menambah anggota selalu membantu banyak.",
+          "fix": "Lihat kurva kualitas terhadap jumlah anggota dan berhenti saat kenaikan kecil."
+        },
+        {
+          "mistake": "Melaporkan kualitas hutan acak dari data latih.",
+          "fix": "Pakai perkiraan di luar kantong atau data uji terpisah."
+        }
+      ],
+      "summary": [
+        "Rata rata menurunkan varians sampai batas yang ditentukan korelasi galat.",
+        "Bagging paling membantu model yang tidak stabil.",
+        "Perkiraan di luar kantong memberi ukuran kualitas tanpa data uji.",
+        "Biaya ensemble naik sebanding dengan jumlah anggota."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Mengapa ensemble bekerja: rata rata, bagging, model stabil, dan perkiraan di luar kantong"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan k prediktor dengan galat berukuran sama tetapi berkorelasi rho satu sama lain. Galat kuadrat rata rata dari rata rata prediktor dihitung untuk k sama dengan satu, dua, lima, dan dua puluh, pada korelasi nol, nol koma tiga, nol koma tujuh, dan satu."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nprint(\"k prediktor dengan galat sama besar tetapi berkorelasi rho satu sama lain, MSE rata rata prediktor lawan MSE satu prediktor, simulasi seratus ribu titik, nilai sebenarnya nol\")\nprint(\"rho | MSE satu prediktor | k sama dengan dua | k sama dengan lima | k sama dengan dua puluh\")\nr = np.random.default_rng(0)\nfor rho in (0.0, 0.3, 0.7, 1.0):\n    out = []\n    for k in (1, 2, 5, 20):\n        z = r.normal(0, 1, 100000)\n        e = np.sqrt(rho) * z[:, None] + np.sqrt(1 - rho) * r.normal(0, 1, (100000, k))\n        out.append(np.mean(e.mean(1) ** 2))\n    print(rho, round(float(out[0]), 3), *[round(float(v), 3) for v in out[1:]])"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih pohon keputusan dalam pada tiga ratus butir dengan sampel bootstrap, lalu merata ratakan probabilitas satu, lima, dua puluh lima, dan seratus pohon. AUC dihitung pada tiga ribu butir uji, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.tree import DecisionTreeClassifier\nprint(\"pohon keputusan tunggal dalam lawan kumpulan pohon bootstrap yang dirata ratakan, AUC uji, tiga ratus butir latih, rata rata sepuluh ulangan\")\nprint(\"jumlah pohon | AUC uji\")\nks = (1, 5, 25, 100)\nres = {k: [] for k in ks}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 6))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.0, 0.0, 0.0]) + 0.8 * np.sin(2 * X[:, 3])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(300)\n    Xt, yt = buat(3000)\n    P = []\n    for t in range(100):\n        i = r.integers(0, 300, 300)\n        P.append(DecisionTreeClassifier(random_state=t).fit(X[i], y[i]).predict_proba(Xt)[:, 1])\n    for k in ks:\n        res[k].append(roc_auc_score(yt, np.mean(P[:k], axis=0)))\nfor k in ks:\n    print(k, round(float(np.mean(res[k])), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membandingkan AUC satu model dengan AUC rata rata lima puluh model bootstrap untuk regresi logistik, pohon dalam, dan pohon kedalaman tiga, pada empat ratus butir latih. AUC dihitung pada tiga ribu butir uji, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.tree import DecisionTreeClassifier\nprint(\"bagging pada model stabil lawan model tidak stabil, selisih AUC bagging dikurangi tunggal, empat ratus butir latih, lima puluh bootstrap, rata rata sepuluh ulangan\")\nprint(\"model | AUC tunggal | AUC bagging | selisih\")\nres = {\"regresi logistik\": [], \"pohon dalam\": [], \"pohon kedalaman tiga\": []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 6))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.3, 0, 0]) + 0.5 * np.sin(2 * X[:, 4])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(400)\n    Xt, yt = buat(3000)\n    fs = {\"regresi logistik\": lambda t: LogisticRegression(max_iter=500), \"pohon dalam\": lambda t: DecisionTreeClassifier(random_state=t), \"pohon kedalaman tiga\": lambda t: DecisionTreeClassifier(max_depth=3, random_state=t)}\n    for k, f in fs.items():\n        a = roc_auc_score(yt, f(0).fit(X, y).predict_proba(Xt)[:, 1])\n        P = []\n        for t in range(50):\n            i = r.integers(0, 400, 400)\n            P.append(f(t).fit(X[i], y[i]).predict_proba(Xt)[:, 1])\n        b = roc_auc_score(yt, np.mean(P, axis=0))\n        res[k].append((a, b, b - a))\nfor k, v in res.items():\n    print(k, *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih hutan acak seratus pohon dengan perkiraan di luar kantong pada dua ratus, delapan ratus, dan tiga ribu butir latih. AUC dari prediksi di luar kantong dibandingkan dengan AUC pada tiga ribu butir uji terpisah dan dengan AUC pada data latih sendiri, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"hutan acak, AUC dari prediksi di luar kantong dibandingkan dengan AUC pada data uji terpisah, rata rata sepuluh ulangan\")\nprint(\"jumlah butir latih | AUC luar kantong | AUC uji | AUC pada data latih sendiri\")\nfor n in (200, 800, 3000):\n    res = []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(m):\n            X = r.normal(0, 1, (m, 6))\n            z = X @ np.array([1.0, 0.8, 0.6, 0.3, 0, 0]) + 0.5 * np.sin(2 * X[:, 4])\n            return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n        X, y = buat(n)\n        Xt, yt = buat(3000)\n        rf = RandomForestClassifier(60, oob_score=True, random_state=s, n_jobs=1).fit(X, y)\n        res.append((roc_auc_score(y, rf.oob_decision_function_[:, 1]), roc_auc_score(yt, rf.predict_proba(Xt)[:, 1]), roc_auc_score(y, rf.predict_proba(X)[:, 1])))\n    print(n, *[round(float(a), 3) for a in np.mean(res, axis=0)])"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H5-03-2",
+      "title": "Boosting dan keragaman: putaran, derau label, keluarga model berbeda, dan bobot anggota",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menjelaskan cara kerja boosting dan risiko overfitting pada putaran banyak",
+        "Membandingkan boosting dan hutan acak pada label berderau",
+        "Mengukur keragaman anggota lewat korelasi galat",
+        "Menentukan bobot anggota ensemble dari skor validasi"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Gagasan boosting",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Gagasan boosting\n\nBagging melatih anggota secara paralel dan merata ratakan hasilnya untuk mengurangi varians. Boosting melatih anggota secara berurutan: tiap anggota baru berusaha memperbaiki kesalahan gabungan anggota sebelumnya. Pada boosting gradien, anggota baru dilatih untuk memprediksi residu, yaitu selisih antara label dan prediksi saat ini, dan prediksi diperbarui dengan menambahkan sebagian kecil keluarannya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Laju belajar\n\nBagian kecil yang ditambahkan disebut laju belajar. Laju kecil membuat tiap anggota berperan sedikit sehingga perlu lebih banyak putaran, tetapi hasilnya biasanya lebih halus dan lebih tahan overfitting. Laju besar menyesuaikan data latih dengan cepat. Jumlah putaran dan laju belajar saling bergantung, jadi keduanya harus disetel bersama."
+            },
+            {
+              "type": "code_example",
+              "filename": "putaran_boosting.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"boosting dengan pohon kedalaman tiga, AUC latih dan uji menurut jumlah putaran dan laju belajar, tiga ratus butir latih dengan label berderau, rata rata sepuluh ulangan\")\nprint(\"laju belajar | jumlah putaran | AUC latih | AUC uji\")\nfor lr in (0.3, 0.05):\n    res = {k: [] for k in (10, 50, 200)}\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(m):\n            X = r.normal(0, 1, (m, 6))\n            z = X @ np.array([1.0, 0.8, 0.6, 0.0, 0.0, 0.0])\n            return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n        X, y = buat(300)\n        Xt, yt = buat(3000)\n        m = GradientBoostingClassifier(n_estimators=200, learning_rate=lr, max_depth=3, random_state=s).fit(X, y)\n        for k, (a, b) in zip(res, zip(m.staged_predict_proba(X), m.staged_predict_proba(Xt))):\n            pass\n        st = list(zip(m.staged_predict_proba(X), m.staged_predict_proba(Xt)))\n        for k in res:\n            res[k].append((roc_auc_score(y, st[k - 1][0][:, 1]), roc_auc_score(yt, st[k - 1][1][:, 1])))\n    for k, v in res.items():\n        print(lr, k, *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "boosting dengan pohon kedalaman tiga, AUC latih dan uji menurut jumlah putaran dan laju belajar, tiga ratus butir latih dengan label berderau, rata rata sepuluh ulangan\nlaju belajar | jumlah putaran | AUC latih | AUC uji\n0.3 10 0.951 0.75\n0.3 50 1.0 0.734\n0.3 200 1.0 0.725\n0.05 10 0.886 0.739\n0.05 50 0.951 0.756\n0.05 200 0.998 0.743",
+              "explanation": "Kode melatih boosting gradien dengan pohon kedalaman tiga pada tiga ratus butir, dengan laju belajar nol koma tiga dan nol koma nol lima. AUC latih dan uji dihitung setelah sepuluh, lima puluh, dan dua ratus putaran, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca putaran boosting\n\nDengan laju nol koma tiga AUC latih sudah sekitar nol koma sembilan lima satu pada sepuluh putaran dan satu koma nol pada lima puluh, sementara AUC uji turun dari sekitar nol koma tujuh lima nol ke nol koma tujuh tiga empat lalu nol koma tujuh dua lima. Dengan laju nol koma nol lima AUC uji naik dari sekitar nol koma tujuh tiga sembilan ke nol koma tujuh lima enam pada lima puluh putaran, lalu turun ke nol koma tujuh empat tiga pada dua ratus."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti putaran boosting\n\nBoosting dapat overfitting bila terlalu banyak putaran, dan puncaknya lebih awal pada laju besar. Pada laju besar puncak sudah tercapai atau terlewati pada sepuluh putaran, sedangkan pada laju kecil puncaknya sekitar lima puluh. Skor uji tertinggi di antara titik yang diuji untuk kedua pengaturan sekitar nol koma tujuh lima nol dan nol koma tujuh lima enam, selisih yang kecil. Gunakan penghentian dini berdasarkan data validasi, bukan jumlah putaran tetap."
+            },
+            {
+              "type": "text",
+              "markdown": "## Boosting dan derau label\n\nKarena boosting terus memusatkan perhatian pada contoh yang masih salah, ia berisiko mengejar contoh yang labelnya salah. Hutan acak merata ratakan banyak pohon yang masing masing melihat sampel berbeda, sehingga label salah tersebar dan dampaknya lebih kecil. Hal ini sering disebut sebagai alasan hutan acak lebih tahan derau, tetapi besarnya harus diukur."
+            },
+            {
+              "type": "code_example",
+              "filename": "boosting_derau.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"label dibalik secara acak pada data latih dengan peluang tertentu, boosting lawan hutan acak, AUC pada data uji dengan label bersih, enam ratus butir latih, rata rata sepuluh ulangan\")\nprint(\"peluang label dibalik | boosting | hutan acak\")\nfor q in (0.0, 0.1, 0.25, 0.4):\n    res = []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(m):\n            X = r.normal(0, 1, (m, 6))\n            z = X[:, :3] @ np.array([1.5, 1.0, 0.7]) + 0.7 * X[:, 3] * X[:, 4]\n            return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n        X, y = buat(600)\n        yb = np.where(r.random(600) < q, 1 - y, y)\n        Xt, yt = buat(3000)\n        a = roc_auc_score(yt, GradientBoostingClassifier(n_estimators=60, max_depth=3, random_state=s).fit(X, yb).predict_proba(Xt)[:, 1])\n        b = roc_auc_score(yt, RandomForestClassifier(60, min_samples_leaf=3, random_state=s, n_jobs=1).fit(X, yb).predict_proba(Xt)[:, 1])\n        res.append((a, b))\n    print(q, *[round(float(v), 3) for v in np.mean(res, axis=0)])",
+              "expected_output_note": "label dibalik secara acak pada data latih dengan peluang tertentu, boosting lawan hutan acak, AUC pada data uji dengan label bersih, enam ratus butir latih, rata rata sepuluh ulangan\npeluang label dibalik | boosting | hutan acak\n0.0 0.813 0.817\n0.1 0.799 0.8\n0.25 0.753 0.758\n0.4 0.622 0.63",
+              "explanation": "Kode membalik label latih secara acak dengan peluang nol, sepuluh, dua puluh lima, dan empat puluh persen, lalu membandingkan boosting dan hutan acak enam puluh pohon. Keduanya dinilai pada data uji dengan label bersih, enam ratus butir latih, rata rata sepuluh ulangan."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang dipelajari anggota baru pada boosting gradien?",
+            "options": [
+              "Residu dari prediksi gabungan saat ini",
+              "Label asli lagi"
+            ],
+            "answer_index": 0,
+            "explanation": "Prediksi diperbarui dengan menambahkan sebagian kecil keluaran anggota baru.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca derau label",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca derau label\n\nTanpa derau boosting sekitar nol koma delapan satu tiga dan hutan sekitar nol koma delapan satu tujuh. Dengan sepuluh persen sekitar nol koma tujuh sembilan sembilan lawan nol koma delapan nol nol. Dengan dua puluh lima persen sekitar nol koma tujuh lima tiga lawan nol koma tujuh lima delapan, dan dengan empat puluh persen sekitar nol koma enam dua dua lawan nol koma enam tiga nol."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti derau label\n\nHutan acak sedikit lebih baik di semua tingkat derau, tetapi selisihnya hanya sekitar nol koma nol nol satu sampai nol koma nol nol delapan, yang kecil bila dibandingkan dengan derau antar ulangan. Pada pengaturan ini tidak ada bukti bahwa boosting jauh lebih rentan terhadap derau. Hasil ini bergantung pada boosting dengan enam puluh putaran dan kedalaman tiga, dan boosting dengan putaran lebih banyak mungkin berbeda."
+            },
+            {
+              "type": "text",
+              "markdown": "## Keragaman antar keluarga\n\nCara lain menciptakan keragaman adalah menggabungkan keluarga model berbeda. Model linear, tetangga terdekat, dan pohon membuat jenis kesalahan yang berbeda karena asumsinya berbeda. Gabungan keluarga sering lebih bermanfaat daripada gabungan banyak anggota dari keluarga yang sama dengan benih berbeda."
+            },
+            {
+              "type": "code_example",
+              "filename": "keragaman_keluarga.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.neighbors import KNeighborsClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"rata rata probabilitas tiga model dari keluarga berbeda lawan tiga hutan acak berbeda benih, serta korelasi galat antar anggota, AUC uji, lima ratus butir latih, rata rata sepuluh ulangan\")\nprint(\"kelompok | AUC anggota terbaik | AUC rata rata anggota | korelasi galat rata rata antar pasangan\")\nres = {\"tiga keluarga berbeda\": [], \"tiga hutan acak benih berbeda\": []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(m):\n        X = r.normal(0, 1, (m, 6))\n        z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 1.0 * np.sin(2 * X[:, 3]) + 0.8 * X[:, 4] * X[:, 5]\n        return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(500)\n    Xt, yt = buat(4000)\n    g1 = [LogisticRegression(max_iter=1000), KNeighborsClassifier(25), RandomForestClassifier(60, min_samples_leaf=3, random_state=s, n_jobs=1)]\n    g2 = [RandomForestClassifier(60, min_samples_leaf=3, random_state=s * 10 + i, n_jobs=1) for i in range(3)]\n    for nama, g in ((\"tiga keluarga berbeda\", g1), (\"tiga hutan acak benih berbeda\", g2)):\n        P = np.array([m.fit(X, y).predict_proba(Xt)[:, 1] for m in g])\n        E = P - yt\n        c = np.mean([np.corrcoef(E[i], E[j])[0, 1] for i in range(3) for j in range(i + 1, 3)])\n        res[nama].append((max(roc_auc_score(yt, p) for p in P), roc_auc_score(yt, P.mean(0)), c))\n        res[nama][-1] = (res[nama][-1][0], res[nama][-1][1], c)\nfor k, v in res.items():\n    print(k, *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "rata rata probabilitas tiga model dari keluarga berbeda lawan tiga hutan acak berbeda benih, serta korelasi galat antar anggota, AUC uji, lima ratus butir latih, rata rata sepuluh ulangan\nkelompok | AUC anggota terbaik | AUC rata rata anggota | korelasi galat rata rata antar pasangan\ntiga keluarga berbeda 0.796 0.805 0.955\ntiga hutan acak benih berbeda 0.792 0.792 0.989",
+              "explanation": "Kode membandingkan dua kelompok tiga anggota: regresi logistik, tetangga terdekat, dan hutan acak sebagai tiga keluarga, lawan tiga hutan acak dengan benih berbeda. Dilaporkan AUC anggota terbaik, AUC rata rata probabilitas, dan korelasi galat rata rata antar pasangan. Data lima ratus butir latih, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca keragaman\n\nTiga keluarga berbeda memberi anggota terbaik sekitar nol koma tujuh sembilan enam dan rata rata sekitar nol koma delapan nol lima, dengan korelasi galat sekitar nol koma sembilan lima lima. Tiga hutan acak berbeda benih memberi anggota terbaik dan rata rata sama, sekitar nol koma tujuh sembilan dua, dengan korelasi galat sekitar nol koma sembilan delapan sembilan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti keragaman\n\nGabungan tiga keluarga menambah sekitar nol koma nol nol sembilan AUC dari anggota terbaiknya, sedangkan gabungan tiga hutan tidak menambah apa apa. Korelasi galat memang lebih rendah pada keluarga berbeda, tetapi keduanya masih sangat tinggi. Pada data ini label dibuat berderau besar sehingga sebagian besar galat tidak dapat diprediksi model mana pun, dan ruang untuk perbaikan oleh ensemble kecil. Kecilnya korelasi tidak identik dengan besarnya keuntungan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menentukan bobot\n\nKetika anggota punya kualitas berbeda, rata rata tertimbang dapat lebih baik daripada rata rata sederhana. Bobot biasanya diturunkan dari skor validasi, misalnya sebanding dengan selisih skor dari tebakan acak. Risikonya adalah bobot yang dipelajari dari data validasi kecil ikut berderau."
+            },
+            {
+              "type": "code_example",
+              "filename": "bobot_anggota.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.neighbors import KNeighborsClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"rata rata sederhana lawan rata rata tertimbang menurut skor validasi lawan model terbaik tunggal, tiga model berbeda, AUC uji, empat ratus butir latih, tiga ratus butir validasi, rata rata dua puluh ulangan\")\nprint(\"cara menggabungkan | AUC uji\")\nres = {\"model terbaik menurut validasi\": [], \"rata rata sederhana\": [], \"rata rata tertimbang skor validasi\": []}\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(m):\n        X = r.normal(0, 1, (m, 6))\n        z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 1.0 * np.sin(2 * X[:, 3]) + 0.8 * X[:, 4] * X[:, 5]\n        return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(400)\n    Xv, yv = buat(300)\n    Xt, yt = buat(4000)\n    ms = [LogisticRegression(max_iter=1000), KNeighborsClassifier(25), RandomForestClassifier(60, min_samples_leaf=3, random_state=s, n_jobs=1)]\n    Pv, Pt = [], []\n    for m in ms:\n        m.fit(X, y)\n        Pv.append(m.predict_proba(Xv)[:, 1])\n        Pt.append(m.predict_proba(Xt)[:, 1])\n    sv = np.array([roc_auc_score(yv, p) for p in Pv])\n    w = np.maximum(sv - 0.5, 0)\n    w = w / w.sum()\n    res[\"model terbaik menurut validasi\"].append(roc_auc_score(yt, Pt[int(np.argmax(sv))]))\n    res[\"rata rata sederhana\"].append(roc_auc_score(yt, np.mean(Pt, axis=0)))\n    res[\"rata rata tertimbang skor validasi\"].append(roc_auc_score(yt, np.tensordot(w, np.array(Pt), 1)))\nfor k, v in res.items():\n    print(k, round(float(np.mean(v)), 3))",
+              "expected_output_note": "rata rata sederhana lawan rata rata tertimbang menurut skor validasi lawan model terbaik tunggal, tiga model berbeda, AUC uji, empat ratus butir latih, tiga ratus butir validasi, rata rata dua puluh ulangan\ncara menggabungkan | AUC uji\nmodel terbaik menurut validasi 0.785\nrata rata sederhana 0.8\nrata rata tertimbang skor validasi 0.8",
+              "explanation": "Kode membandingkan tiga cara menggabungkan regresi logistik, tetangga terdekat, dan hutan acak: memilih model terbaik menurut validasi, rata rata sederhana, dan rata rata tertimbang menurut skor validasi dikurangi nol koma lima. Data latih empat ratus butir, validasi tiga ratus butir, rata rata dua puluh ulangan."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang terjadi pada AUC uji dengan laju nol koma tiga saat putaran bertambah?",
+            "options": [
+              "Naik terus",
+              "Turun dari sekitar nol koma tujuh lima nol ke nol koma tujuh dua lima"
+            ],
+            "answer_index": 1,
+            "explanation": "AUC latih mencapai satu koma nol sementara AUC uji turun.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca bobot",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca bobot\n\nMemilih model terbaik menurut validasi memberi AUC uji sekitar nol koma tujuh delapan lima. Rata rata sederhana sekitar nol koma delapan nol nol dan rata rata tertimbang sekitar nol koma delapan nol nol juga. Kedua rata rata sama sampai tiga desimal."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti bobot\n\nMenggabungkan menambah sekitar satu koma lima poin dibanding memilih satu model, tetapi bobot tidak menambah apa apa dibanding rata rata sederhana. Ketika anggota kira kira setara kualitasnya, rata rata sederhana sulit dikalahkan dan tidak punya parameter yang bisa ikut berderau. Bobot layak dicoba hanya bila kualitas anggota sangat berbeda."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memilih strategi\n\nAturan praktis: mulai dari rata rata sederhana atas beberapa model yang sama baiknya dan berbeda keluarga. Tambahkan bobot atau tingkat kedua hanya bila ada bukti pada data validasi yang cukup besar. Setiap lapisan tambahan menambah risiko overfitting pada data validasi dan menambah beban perawatan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Penghentian dini\n\nPenghentian dini memakai data validasi untuk memilih jumlah putaran. Latih boosting sampai batas atas yang besar, catat skor validasi setelah tiap putaran, dan pilih putaran dengan skor terbaik, atau berhenti bila skor tidak membaik selama beberapa putaran berturut turut. Skor validasi yang dipakai memilih bersifat optimis, sehingga laporan akhir tetap harus memakai data uji terpisah, seperti pada pelajaran tentang seleksi sebelumnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Regularisasi pada boosting\n\nSelain laju belajar dan jumlah putaran, ada pengaturan lain yang membatasi tiap anggota: kedalaman pohon, jumlah minimum butir per daun, dan sampel acak dari baris atau kolom pada tiap putaran. Pengambilan sampel acak menambah keragaman dan sering menurunkan overfitting, sehingga boosting mendekati hutan acak dalam semangat. Mulailah dari pohon dangkal dan laju kecil, lalu naikkan kerumitan bila validasi membenarkannya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dengan label yang berderau besar, sehingga ruang perbaikan oleh ensemble sempit. Perbandingan boosting dan hutan acak memakai satu pengaturan tiap keluarga dan tidak disetel. Pada data dengan sinyal lebih kuat atau struktur lebih rumit, selisih dapat lebih besar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: melatih boosting dengan putaran tetap tanpa penghentian dini, menganggap boosting selalu mengalahkan hutan acak, menggabungkan banyak anggota dari keluarga yang sama dengan harapan besar, dan menyetel bobot pada data validasi yang kecil."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nBoosting melatih anggota berurutan pada residu dan perlu penghentian dini. Pada contoh ini hutan acak dan boosting setara terhadap derau label. Keluarga berbeda memberi keragaman lebih banyak daripada benih berbeda. Rata rata sederhana sulit dikalahkan oleh bobot."
+            }
+          ],
+          "quick_check": {
+            "question": "Bagaimana hutan acak dibanding boosting pada derau label di contoh ini?",
+            "options": [
+              "Sedikit lebih baik tetapi selisihnya kecil",
+              "Jauh lebih baik"
+            ],
+            "answer_index": 0,
+            "explanation": "Selisih AUC hanya sekitar nol koma nol nol satu sampai nol koma nol nol delapan.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-03-2-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `residu(y, pred)` yang mengembalikan daftar `y - pred` per posisi, dibulatkan tiga desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def residu(y, pred):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "residu([1, 2], [0.5, 3])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert residu([1, 2], [0.5, 3]) == [0.5, -1]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "residu([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert residu([], []) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "residu([1], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert residu([1], [1]) == [0]"
+              }
+            ]
+          },
+          "hint": "Gunakan zip untuk menjajarkan dua daftar.",
+          "solution": "def residu(y, pred):\n    return [round(a - b, 3) for a, b in zip(y, pred)]",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-03-2-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `boost_tambah(pred, koreksi, lr)` yang mengembalikan `pred + lr * koreksi` per posisi, dibulatkan tiga desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def boost_tambah(pred, koreksi, lr):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "boost_tambah([1, 2], [0.5, -1], 0.1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert boost_tambah([1, 2], [0.5, -1], 0.1) == [1.05, 1.9]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "boost_tambah([], [], 0.5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert boost_tambah([], [], 0.5) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "boost_tambah([1], [2], 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert boost_tambah([1], [2], 0) == [1]"
+              }
+            ]
+          },
+          "hint": "Laju belajar nol tidak mengubah prediksi.",
+          "solution": "def boost_tambah(pred, koreksi, lr):\n    return [round(p + lr * c, 3) for p, c in zip(pred, koreksi)]",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-03-2-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `bobot_dari_skor(skor)` yang mengubah tiap skor menjadi `max(skor - 0.5, 0)`, lalu menormalkan agar berjumlah satu, dibulatkan tiga desimal.",
+          "note": "Bila jumlahnya nol berikan bobot sama rata, dan kembalikan daftar kosong bila `skor` kosong.",
+          "filename": "solution.py",
+          "starter_code": "def bobot_dari_skor(skor):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bobot_dari_skor([0.8, 0.6])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_dari_skor([0.8, 0.6]) == [0.75, 0.25]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bobot_dari_skor([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_dari_skor([]) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bobot_dari_skor([0.5, 0.4])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_dari_skor([0.5, 0.4]) == [0.5, 0.5]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "bobot_dari_skor([0.9])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_dari_skor([0.9]) == [1.0]"
+              }
+            ]
+          },
+          "hint": "Tangani jumlah nol sebelum membagi.",
+          "solution": "def bobot_dari_skor(skor):\n    if not skor:\n        return []\n    w = [max(s - 0.5, 0.0) for s in skor]\n    t = sum(w)\n    if t == 0:\n        return [round(1 / len(skor), 3) for _ in skor]\n    return [round(v / t, 3) for v in w]",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-03-2-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `korelasi_galat(e1, e2)` yang mengembalikan korelasi Pearson dua daftar galat dibulatkan tiga desimal, atau `None` bila panjangnya kurang dari dua atau salah satu daftar tidak bervariasi.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def korelasi_galat(e1, e2):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "korelasi_galat([1, 2, 3], [2, 4, 6])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert korelasi_galat([1, 2, 3], [2, 4, 6]) == 1.0"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "korelasi_galat([1, 2, 3], [3, 2, 1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert korelasi_galat([1, 2, 3], [3, 2, 1]) == -1.0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "korelasi_galat([1], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert korelasi_galat([1], [1]) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "korelasi_galat([1, 1], [1, 2])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert korelasi_galat([1, 1], [1, 2]) is None"
+              }
+            ]
+          },
+          "hint": "Penyebut nol berarti salah satu daftar konstan.",
+          "solution": "def korelasi_galat(e1, e2):\n    n = len(e1)\n    if n < 2:\n        return None\n    m1, m2 = sum(e1) / n, sum(e2) / n\n    a = sum((x - m1) * (y - m2) for x, y in zip(e1, e2))\n    b = (sum((x - m1) ** 2 for x in e1) * sum((y - m2) ** 2 for y in e2)) ** 0.5\n    if b == 0:\n        return None\n    return round(a / b, 3)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang dipelajari anggota baru pada boosting gradien?",
+          "code": null,
+          "options": [
+            {
+              "label": "Residu dari prediksi gabungan saat ini",
+              "description": ""
+            },
+            {
+              "label": "Label asli lagi",
+              "description": ""
+            },
+            {
+              "label": "Fitur acak",
+              "description": ""
+            },
+            {
+              "label": "Bobot anggota lain",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Selisih label dan prediksi.",
+          "explanation": "Prediksi diperbarui dengan menambahkan sebagian kecil keluaran anggota baru."
+        },
+        {
+          "q": "Apa yang terjadi pada AUC uji dengan laju nol koma tiga saat putaran bertambah?",
+          "code": null,
+          "options": [
+            {
+              "label": "Turun dari sekitar nol koma tujuh lima nol ke nol koma tujuh dua lima",
+              "description": ""
+            },
+            {
+              "label": "Naik terus",
+              "description": ""
+            },
+            {
+              "label": "Tidak berubah",
+              "description": ""
+            },
+            {
+              "label": "Menjadi satu",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Overfitting.",
+          "explanation": "AUC latih mencapai satu koma nol sementara AUC uji turun."
+        },
+        {
+          "q": "Bagaimana hutan acak dibanding boosting pada derau label di contoh ini?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sedikit lebih baik tetapi selisihnya kecil",
+              "description": ""
+            },
+            {
+              "label": "Jauh lebih baik",
+              "description": ""
+            },
+            {
+              "label": "Jauh lebih buruk",
+              "description": ""
+            },
+            {
+              "label": "Tidak bisa dilatih",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan dua kolom.",
+          "explanation": "Selisih AUC hanya sekitar nol koma nol nol satu sampai nol koma nol nol delapan."
+        },
+        {
+          "q": "Mengapa tiga keluarga berbeda hanya menambah sedikit AUC?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sebagian besar galat bersumber dari derau yang tidak bisa diprediksi",
+              "description": ""
+            },
+            {
+              "label": "Keluarganya identik",
+              "description": ""
+            },
+            {
+              "label": "Data bocor",
+              "description": ""
+            },
+            {
+              "label": "Rata rata salah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Derau label.",
+          "explanation": "Korelasi galat masih sekitar nol koma sembilan lima lima walau lebih rendah dari tiga hutan acak."
+        },
+        {
+          "q": "Kapan bobot anggota layak dicoba?",
+          "code": null,
+          "options": [
+            {
+              "label": "Bila kualitas anggota sangat berbeda",
+              "description": ""
+            },
+            {
+              "label": "Selalu",
+              "description": ""
+            },
+            {
+              "label": "Bila data validasi kecil",
+              "description": ""
+            },
+            {
+              "label": "Bila anggota identik",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Anggota setara.",
+          "explanation": "Pada contoh ini rata rata tertimbang sama dengan rata rata sederhana, sekitar nol koma delapan nol nol."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Melatih boosting dengan putaran tetap tanpa penghentian dini. Lebih baik: Pantau skor validasi dan berhenti saat tidak membaik.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Melatih boosting dengan putaran tetap tanpa penghentian dini.",
+          "fix": "Pantau skor validasi dan berhenti saat tidak membaik."
+        },
+        {
+          "mistake": "Menganggap boosting selalu mengalahkan hutan acak.",
+          "fix": "Bandingkan keduanya dengan usaha penyetelan setara pada data sendiri."
+        },
+        {
+          "mistake": "Menyetel bobot ensemble pada data validasi kecil.",
+          "fix": "Mulai dari rata rata sederhana dan beri bobot hanya bila bukti kuat."
+        }
+      ],
+      "summary": [
+        "Boosting melatih anggota berurutan pada residu dan perlu penghentian dini.",
+        "Boosting tidak otomatis lebih rentan derau label daripada hutan acak.",
+        "Keluarga model berbeda memberi keragaman lebih banyak daripada benih berbeda.",
+        "Rata rata sederhana sulit dikalahkan oleh bobot."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Boosting dan keragaman: putaran, derau label, keluarga model berbeda, dan bobot anggota"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih boosting gradien dengan pohon kedalaman tiga pada tiga ratus butir, dengan laju belajar nol koma tiga dan nol koma nol lima. AUC latih dan uji dihitung setelah sepuluh, lima puluh, dan dua ratus putaran, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"boosting dengan pohon kedalaman tiga, AUC latih dan uji menurut jumlah putaran dan laju belajar, tiga ratus butir latih dengan label berderau, rata rata sepuluh ulangan\")\nprint(\"laju belajar | jumlah putaran | AUC latih | AUC uji\")\nfor lr in (0.3, 0.05):\n    res = {k: [] for k in (10, 50, 200)}\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(m):\n            X = r.normal(0, 1, (m, 6))\n            z = X @ np.array([1.0, 0.8, 0.6, 0.0, 0.0, 0.0])\n            return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n        X, y = buat(300)\n        Xt, yt = buat(3000)\n        m = GradientBoostingClassifier(n_estimators=200, learning_rate=lr, max_depth=3, random_state=s).fit(X, y)\n        for k, (a, b) in zip(res, zip(m.staged_predict_proba(X), m.staged_predict_proba(Xt))):\n            pass\n        st = list(zip(m.staged_predict_proba(X), m.staged_predict_proba(Xt)))\n        for k in res:\n            res[k].append((roc_auc_score(y, st[k - 1][0][:, 1]), roc_auc_score(yt, st[k - 1][1][:, 1])))\n    for k, v in res.items():\n        print(lr, k, *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode membalik label latih secara acak dengan peluang nol, sepuluh, dua puluh lima, dan empat puluh persen, lalu membandingkan boosting dan hutan acak enam puluh pohon. Keduanya dinilai pada data uji dengan label bersih, enam ratus butir latih, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"label dibalik secara acak pada data latih dengan peluang tertentu, boosting lawan hutan acak, AUC pada data uji dengan label bersih, enam ratus butir latih, rata rata sepuluh ulangan\")\nprint(\"peluang label dibalik | boosting | hutan acak\")\nfor q in (0.0, 0.1, 0.25, 0.4):\n    res = []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(m):\n            X = r.normal(0, 1, (m, 6))\n            z = X[:, :3] @ np.array([1.5, 1.0, 0.7]) + 0.7 * X[:, 3] * X[:, 4]\n            return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n        X, y = buat(600)\n        yb = np.where(r.random(600) < q, 1 - y, y)\n        Xt, yt = buat(3000)\n        a = roc_auc_score(yt, GradientBoostingClassifier(n_estimators=60, max_depth=3, random_state=s).fit(X, yb).predict_proba(Xt)[:, 1])\n        b = roc_auc_score(yt, RandomForestClassifier(60, min_samples_leaf=3, random_state=s, n_jobs=1).fit(X, yb).predict_proba(Xt)[:, 1])\n        res.append((a, b))\n    print(q, *[round(float(v), 3) for v in np.mean(res, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode membandingkan dua kelompok tiga anggota: regresi logistik, tetangga terdekat, dan hutan acak sebagai tiga keluarga, lawan tiga hutan acak dengan benih berbeda. Dilaporkan AUC anggota terbaik, AUC rata rata probabilitas, dan korelasi galat rata rata antar pasangan. Data lima ratus butir latih, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.neighbors import KNeighborsClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"rata rata probabilitas tiga model dari keluarga berbeda lawan tiga hutan acak berbeda benih, serta korelasi galat antar anggota, AUC uji, lima ratus butir latih, rata rata sepuluh ulangan\")\nprint(\"kelompok | AUC anggota terbaik | AUC rata rata anggota | korelasi galat rata rata antar pasangan\")\nres = {\"tiga keluarga berbeda\": [], \"tiga hutan acak benih berbeda\": []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(m):\n        X = r.normal(0, 1, (m, 6))\n        z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 1.0 * np.sin(2 * X[:, 3]) + 0.8 * X[:, 4] * X[:, 5]\n        return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(500)\n    Xt, yt = buat(4000)\n    g1 = [LogisticRegression(max_iter=1000), KNeighborsClassifier(25), RandomForestClassifier(60, min_samples_leaf=3, random_state=s, n_jobs=1)]\n    g2 = [RandomForestClassifier(60, min_samples_leaf=3, random_state=s * 10 + i, n_jobs=1) for i in range(3)]\n    for nama, g in ((\"tiga keluarga berbeda\", g1), (\"tiga hutan acak benih berbeda\", g2)):\n        P = np.array([m.fit(X, y).predict_proba(Xt)[:, 1] for m in g])\n        E = P - yt\n        c = np.mean([np.corrcoef(E[i], E[j])[0, 1] for i in range(3) for j in range(i + 1, 3)])\n        res[nama].append((max(roc_auc_score(yt, p) for p in P), roc_auc_score(yt, P.mean(0)), c))\n        res[nama][-1] = (res[nama][-1][0], res[nama][-1][1], c)\nfor k, v in res.items():\n    print(k, *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode membandingkan tiga cara menggabungkan regresi logistik, tetangga terdekat, dan hutan acak: memilih model terbaik menurut validasi, rata rata sederhana, dan rata rata tertimbang menurut skor validasi dikurangi nol koma lima. Data latih empat ratus butir, validasi tiga ratus butir, rata rata dua puluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.neighbors import KNeighborsClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"rata rata sederhana lawan rata rata tertimbang menurut skor validasi lawan model terbaik tunggal, tiga model berbeda, AUC uji, empat ratus butir latih, tiga ratus butir validasi, rata rata dua puluh ulangan\")\nprint(\"cara menggabungkan | AUC uji\")\nres = {\"model terbaik menurut validasi\": [], \"rata rata sederhana\": [], \"rata rata tertimbang skor validasi\": []}\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(m):\n        X = r.normal(0, 1, (m, 6))\n        z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 1.0 * np.sin(2 * X[:, 3]) + 0.8 * X[:, 4] * X[:, 5]\n        return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(400)\n    Xv, yv = buat(300)\n    Xt, yt = buat(4000)\n    ms = [LogisticRegression(max_iter=1000), KNeighborsClassifier(25), RandomForestClassifier(60, min_samples_leaf=3, random_state=s, n_jobs=1)]\n    Pv, Pt = [], []\n    for m in ms:\n        m.fit(X, y)\n        Pv.append(m.predict_proba(Xv)[:, 1])\n        Pt.append(m.predict_proba(Xt)[:, 1])\n    sv = np.array([roc_auc_score(yv, p) for p in Pv])\n    w = np.maximum(sv - 0.5, 0)\n    w = w / w.sum()\n    res[\"model terbaik menurut validasi\"].append(roc_auc_score(yt, Pt[int(np.argmax(sv))]))\n    res[\"rata rata sederhana\"].append(roc_auc_score(yt, np.mean(Pt, axis=0)))\n    res[\"rata rata tertimbang skor validasi\"].append(roc_auc_score(yt, np.tensordot(w, np.array(Pt), 1)))\nfor k, v in res.items():\n    print(k, round(float(np.mean(v)), 3))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H5-03-3",
+      "title": "Stacking dan batasnya: kebocoran tingkat dua, jaringan saraf, suara lunak, dan bias lawan varians",
+      "estimated_minutes": 35,
+      "read_minutes": 10,
+      "objectives": [
+        "Membangun stacking dengan prediksi di luar lipatan dan menghindari kebocoran",
+        "Menilai manfaat rata rata beberapa jaringan saraf dengan benih berbeda",
+        "Membedakan suara keras dan rata rata probabilitas lunak",
+        "Membedakan efek ensemble pada bias dan pada varians"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Stacking",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Stacking\n\nStacking melatih sebuah model tingkat dua yang menerima prediksi model tingkat satu sebagai fitur. Berbeda dengan rata rata, model tingkat dua dapat belajar mempercayai satu model lebih dari yang lain, atau mempercayainya hanya pada kondisi tertentu. Kekuatan itu juga risikonya: model tingkat dua punya parameter yang bisa overfitting."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kebocoran pada tingkat dua\n\nJebakan terbesar stacking adalah melatih model tingkat dua dengan prediksi tingkat satu pada data yang sama dengan yang dipakai melatih model tingkat satu. Model tingkat satu yang menghafal akan tampak sempurna pada data itu, sehingga model tingkat dua belajar mempercayainya secara berlebihan. Solusinya adalah memakai prediksi di luar lipatan, yaitu prediksi tiap butir dari model yang tidak melihat butir itu."
+            },
+            {
+              "type": "code_example",
+              "filename": "stacking_bocor.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.model_selection import cross_val_predict\nfrom sklearn.metrics import roc_auc_score\nprint(\"stacking dengan pelatih tingkat dua regresi logistik, prediksi tingkat satu dari hutan acak dengan daun penuh dan regresi logistik, dilatih dengan prediksi dalam sampel lawan prediksi di luar lipatan, AUC uji, tiga ratus butir latih, rata rata sepuluh ulangan\")\nprint(\"cara melatih pelatih tingkat dua | AUC uji | bobot rata rata pada hutan acak\")\nres = {\"prediksi dalam sampel\": [], \"prediksi di luar lipatan\": [], \"hanya hutan acak\": [], \"hanya regresi logistik\": []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(m):\n        X = r.normal(0, 1, (m, 6))\n        z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 0.5 * np.sin(2 * X[:, 3])\n        return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(300)\n    Xt, yt = buat(4000)\n    rf = RandomForestClassifier(60, random_state=s, n_jobs=1)\n    lr = LogisticRegression(max_iter=1000)\n    A_in = np.column_stack([rf.fit(X, y).predict_proba(X)[:, 1], lr.fit(X, y).predict_proba(X)[:, 1]])\n    A_out = np.column_stack([cross_val_predict(RandomForestClassifier(60, random_state=s, n_jobs=1), X, y, cv=5, method=\"predict_proba\")[:, 1], cross_val_predict(LogisticRegression(max_iter=1000), X, y, cv=5, method=\"predict_proba\")[:, 1]])\n    Tt = np.column_stack([rf.fit(X, y).predict_proba(Xt)[:, 1], lr.fit(X, y).predict_proba(Xt)[:, 1]])\n    for nama, A in ((\"prediksi dalam sampel\", A_in), (\"prediksi di luar lipatan\", A_out)):\n        m2 = LogisticRegression(max_iter=1000).fit(A, y)\n        res[nama].append((roc_auc_score(yt, m2.predict_proba(Tt)[:, 1]), m2.coef_[0][0]))\n    res[\"hanya hutan acak\"].append((roc_auc_score(yt, Tt[:, 0]), float(\"nan\")))\n    res[\"hanya regresi logistik\"].append((roc_auc_score(yt, Tt[:, 1]), float(\"nan\")))\nfor k, v in res.items():\n    print(k, *[round(float(a), 3) for a in np.nanmean(v, axis=0)])",
+              "expected_output_note": "stacking dengan pelatih tingkat dua regresi logistik, prediksi tingkat satu dari hutan acak dengan daun penuh dan regresi logistik, dilatih dengan prediksi dalam sampel lawan prediksi di luar lipatan, AUC uji, tiga ratus butir latih, rata rata sepuluh ulangan\ncara melatih pelatih tingkat dua | AUC uji | bobot rata rata pada hutan acak\nprediksi dalam sampel 0.774 7.16\nprediksi di luar lipatan 0.802 1.463\nhanya hutan acak 0.768 nan\nhanya regresi logistik 0.805 nan",
+              "explanation": "Kode membangun stacking dengan hutan acak berdaun penuh dan regresi logistik sebagai tingkat satu, dan regresi logistik sebagai tingkat dua. Tingkat dua dilatih dengan prediksi dalam sampel pada satu kali, dan dengan prediksi di luar lipatan lima lipatan pada kali lain. Pembanding adalah masing masing model tingkat satu. Data latih tiga ratus butir, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca stacking\n\nDengan prediksi dalam sampel AUC uji sekitar nol koma tujuh tujuh empat, dan koefisien yang diberikan pada hutan acak sekitar tujuh koma satu enam. Dengan prediksi di luar lipatan AUC uji sekitar nol koma delapan nol dua dan koefisien pada hutan sekitar satu koma empat enam tiga. Hutan acak sendiri sekitar nol koma tujuh enam delapan dan regresi logistik sendiri sekitar nol koma delapan nol lima."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti stacking\n\nPrediksi dalam sampel membuat model tingkat dua memberi bobot sangat besar kepada hutan acak, karena di data itu hutan tampak sempurna, dan hasilnya lebih buruk daripada pendekatan yang benar. Prediksi di luar lipatan memperbaiki sekitar dua koma delapan poin. Namun stacking yang benar, sekitar nol koma delapan nol dua, tidak melampaui regresi logistik sendiri, sekitar nol koma delapan nol lima, karena pada data ini regresi logistik sudah cocok dengan strukturnya. Stacking tidak otomatis lebih baik daripada anggota terbaik."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ensemble jaringan saraf\n\nJaringan saraf dilatih dari inisialisasi acak, sehingga dua pelatihan pada data yang sama menghasilkan model yang berbeda. Perbedaan itu adalah sumber keragaman gratis. Merata ratakan beberapa jaringan dengan benih berbeda adalah cara populer menurunkan varians, dan sering dipakai pada kompetisi."
+            },
+            {
+              "type": "code_example",
+              "filename": "ensemble_jaringan.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.neural_network import MLPClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"jaringan saraf kecil dengan benih awal berbeda, AUC uji dari satu jaringan lawan rata rata beberapa jaringan, tiga ratus butir latih, rata rata enam ulangan\")\nprint(\"jumlah jaringan | AUC uji rata rata ensemble | simpangan baku AUC antar ulangan\")\nks = (1, 3, 6)\nres = {k: [] for k in ks}\nfor s in range(6):\n    r = np.random.default_rng(s)\n    def buat(m):\n        X = r.normal(0, 1, (m, 6))\n        z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 1.0 * np.sin(2 * X[:, 3])\n        return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(300)\n    Xt, yt = buat(3000)\n    P = [MLPClassifier((24,), max_iter=300, alpha=1e-3, random_state=10 * s + i).fit(X, y).predict_proba(Xt)[:, 1] for i in range(6)]\n    for k in ks:\n        res[k].append(roc_auc_score(yt, np.mean(P[:k], axis=0)))\nfor k in ks:\n    print(k, round(float(np.mean(res[k])), 3), round(float(np.std(res[k])), 4))",
+              "expected_output_note": "jaringan saraf kecil dengan benih awal berbeda, AUC uji dari satu jaringan lawan rata rata beberapa jaringan, tiga ratus butir latih, rata rata enam ulangan\njumlah jaringan | AUC uji rata rata ensemble | simpangan baku AUC antar ulangan\n1 0.795 0.0046\n3 0.796 0.0066\n6 0.796 0.0059",
+              "explanation": "Kode melatih jaringan saraf kecil dengan satu lapisan tersembunyi dua puluh empat unit pada tiga ratus butir, dengan benih awal berbeda. AUC uji dihitung untuk satu jaringan, rata rata tiga jaringan, dan rata rata enam jaringan, dengan simpangan baku antar ulangan, rata rata enam ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca ensemble jaringan\n\nAUC uji sekitar nol koma tujuh sembilan lima untuk satu jaringan, nol koma tujuh sembilan enam untuk tiga, dan nol koma tujuh sembilan enam untuk enam. Simpangan baku antar ulangan sekitar nol koma nol nol empat enam, nol koma nol nol enam enam, dan nol koma nol nol lima sembilan."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa prediksi dalam sampel merusak tingkat dua?",
+            "options": [
+              "Model tingkat satu tampak sempurna pada data itu sehingga dipercaya berlebihan",
+              "Data terlalu sedikit"
+            ],
+            "answer_index": 0,
+            "explanation": "Koefisien hutan acak sekitar tujuh koma satu enam lawan sekitar satu koma empat enam tiga dengan prediksi di luar lipatan.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Arti ensemble jaringan",
+          "read_minutes": 4,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Arti ensemble jaringan\n\nPada contoh ini keuntungannya nol untuk tujuan praktis. Mungkin jaringan kecil dengan regularisasi dan data sebesar tiga ratus butir sudah cukup stabil terhadap benih sehingga rata rata tidak menambah apa apa, tetapi sebaran antar benih tidak diukur langsung di sini, hanya sebaran antar ulangan data. Pada jaringan besar dengan data kompleks, varians antar benih bisa jauh lebih besar dan ensemble lebih berguna, tetapi itu tidak diuji di sini. Ukur sebaran skor antar benih lebih dulu sebelum membayar biaya beberapa model."
+            },
+            {
+              "type": "text",
+              "markdown": "## Suara keras dan suara lunak\n\nAda dua cara menggabungkan model klasifikasi. Suara keras mengambil kelas yang dipilih paling banyak model. Suara lunak merata ratakan probabilitas lalu menerapkan ambang. Suara lunak mempertahankan informasi keyakinan, sedangkan suara keras membuangnya."
+            },
+            {
+              "type": "code_example",
+              "filename": "suara_keras_lunak.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.neighbors import KNeighborsClassifier\nfrom sklearn.metrics import accuracy_score, log_loss, roc_auc_score\nprint(\"tiga model digabung dengan suara mayoritas keras lawan rata rata probabilitas lunak, akurasi, AUC, dan log loss, empat ratus butir latih, rata rata dua puluh ulangan\")\nprint(\"cara menggabungkan | akurasi | AUC | log loss\")\nres = {\"suara mayoritas keras\": [], \"rata rata probabilitas lunak\": []}\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(m):\n        X = r.normal(0, 1, (m, 6))\n        z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 1.0 * np.sin(2 * X[:, 3]) + 0.8 * X[:, 4] * X[:, 5]\n        return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(400)\n    Xt, yt = buat(4000)\n    ms = [LogisticRegression(max_iter=1000), KNeighborsClassifier(25), RandomForestClassifier(60, min_samples_leaf=3, random_state=s, n_jobs=1)]\n    P = np.array([m.fit(X, y).predict_proba(Xt)[:, 1] for m in ms])\n    vote = (P > 0.5).sum(0)\n    hard = (vote >= 2).astype(int)\n    hs = vote / 3\n    soft = P.mean(0)\n    res[\"suara mayoritas keras\"].append((accuracy_score(yt, hard), roc_auc_score(yt, hs), log_loss(yt, np.clip(hs, 0.05, 0.95))))\n    res[\"rata rata probabilitas lunak\"].append((accuracy_score(yt, (soft > 0.5).astype(int)), roc_auc_score(yt, soft), log_loss(yt, np.clip(soft, 0.05, 0.95))))\nfor k, v in res.items():\n    print(k, *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "tiga model digabung dengan suara mayoritas keras lawan rata rata probabilitas lunak, akurasi, AUC, dan log loss, empat ratus butir latih, rata rata dua puluh ulangan\ncara menggabungkan | akurasi | AUC | log loss\nsuara mayoritas keras 0.72 0.76 0.719\nrata rata probabilitas lunak 0.723 0.799 0.554",
+              "explanation": "Kode menggabungkan regresi logistik, tetangga terdekat, dan hutan acak dengan suara mayoritas keras dan dengan rata rata probabilitas lunak. Akurasi, AUC, dan log loss dihitung pada empat ribu butir uji, empat ratus butir latih, rata rata dua puluh ulangan. AUC suara keras dihitung dari porsi suara."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca dua cara suara\n\nAkurasi hampir sama: sekitar nol koma tujuh dua nol untuk suara keras dan nol koma tujuh dua tiga untuk lunak. AUC berbeda: sekitar nol koma tujuh enam nol lawan nol koma tujuh sembilan sembilan. Log loss sekitar nol koma tujuh satu sembilan lawan nol koma lima lima empat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti dua cara suara\n\nSuara keras hanya punya empat nilai skor dengan tiga anggota, sehingga peringkatnya kasar dan AUC-nya lebih rendah. Probabilitasnya juga tidak bermakna sebagai probabilitas, terlihat dari log loss yang jauh lebih besar. Bila keputusan akhir hanya berupa kelas pada satu ambang, keduanya setara. Bila probabilitas atau peringkat dipakai, suara lunak jauh lebih baik. Catatan: log loss suara keras bergantung pada pemotongan nilai yang saya pilih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Bias dan varians\n\nEnsemble tidak memperbaiki semua jenis galat. Galat model dapat diuraikan menjadi bias, yaitu kesalahan sistematis karena model terlalu sederhana, dan varians, yaitu kepekaan terhadap data latih tertentu. Rata rata menurunkan varians, tetapi bias dibawa ke semua anggota. Boosting, yang membangun model secara bertahap dari residu, dapat menurunkan bias."
+            },
+            {
+              "type": "code_example",
+              "filename": "bias_varians_ensemble.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingRegressor\nfrom sklearn.linear_model import LinearRegression\nfrom sklearn.tree import DecisionTreeRegressor\nprint(\"regresi satu dimensi dengan hubungan sinus, galat uji dibagi menjadi bias kuadrat dan varians dengan seratus data latih berbeda, titik uji tetap, lima konfigurasi\")\nprint(\"konfigurasi | MSE uji | bias kuadrat | varians\")\nxt = np.linspace(-3, 3, 200)\nft = np.sin(xt)\ndef pas(nama, X, y, s):\n    if nama == \"regresi linear tunggal\":\n        return LinearRegression().fit(X, y).predict(xt[:, None])\n    if nama == \"pohon dalam tunggal\":\n        return DecisionTreeRegressor(random_state=s).fit(X, y).predict(xt[:, None])\n    if nama == \"pohon dalam bagging\":\n        r = np.random.default_rng(s)\n        return np.mean([DecisionTreeRegressor(random_state=t).fit(X[i], y[i]).predict(xt[:, None]) for t in range(20) for i in [r.integers(0, len(y), len(y))]], axis=0)\n    if nama == \"regresi linear bagging\":\n        r = np.random.default_rng(s)\n        return np.mean([LinearRegression().fit(X[i], y[i]).predict(xt[:, None]) for t in range(20) for i in [r.integers(0, len(y), len(y))]], axis=0)\n    return GradientBoostingRegressor(n_estimators=100, max_depth=1, learning_rate=0.3, random_state=s).fit(X, y).predict(xt[:, None])\nfor nama in (\"regresi linear tunggal\", \"regresi linear bagging\", \"pohon dalam tunggal\", \"pohon dalam bagging\", \"boosting tunggul\"):\n    P = []\n    for s in range(60):\n        r = np.random.default_rng(1000 + s)\n        X = r.uniform(-3, 3, (100, 1))\n        y = np.sin(X[:, 0]) + r.normal(0, 0.4, 100)\n        P.append(pas(nama, X, y, s))\n    P = np.array(P)\n    bias2 = np.mean((P.mean(0) - ft) ** 2)\n    var = np.mean(P.var(0))\n    mse = np.mean((P - ft) ** 2)\n    print(nama, round(float(mse), 3), round(float(bias2), 3), round(float(var), 3))",
+              "expected_output_note": "regresi satu dimensi dengan hubungan sinus, galat uji dibagi menjadi bias kuadrat dan varians dengan seratus data latih berbeda, titik uji tetap, lima konfigurasi\nkonfigurasi | MSE uji | bias kuadrat | varians\nregresi linear tunggal 0.175 0.168 0.007\nregresi linear bagging 0.175 0.168 0.007\npohon dalam tunggal 0.166 0.003 0.163\npohon dalam bagging 0.081 0.002 0.08\nboosting tunggul 0.031 0.001 0.03",
+              "explanation": "Kode menguraikan galat uji menjadi bias kuadrat dan varians untuk hubungan sinus dengan derau, memakai enam puluh data latih berbeda masing masing seratus butir. Dibandingkan regresi linear tunggal, regresi linear bagging, pohon dalam tunggal, pohon dalam bagging, dan boosting dengan tunggul."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca penguraian\n\nRegresi linear tunggal punya MSE sekitar nol koma satu tujuh lima dengan bias kuadrat sekitar nol koma satu enam delapan dan varians sekitar nol koma nol nol tujuh, dan bagging tidak mengubah satu pun dari angka itu. Pohon dalam tunggal punya MSE sekitar nol koma satu enam enam dengan bias kuadrat sekitar nol koma nol nol tiga dan varians sekitar nol koma satu enam tiga. Bagging menurunkan variansnya ke sekitar nol koma nol delapan dan MSE ke sekitar nol koma nol delapan satu."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa hasil stacking yang benar dibanding regresi logistik sendiri pada contoh ini?",
+            "options": [
+              "Jauh lebih baik",
+              "Tidak lebih baik, sekitar nol koma delapan nol dua lawan nol koma delapan nol lima"
+            ],
+            "answer_index": 1,
+            "explanation": "Regresi logistik sudah cocok dengan struktur data.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Boosting dan bias",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Boosting dan bias\n\nBoosting dengan tunggul memberi MSE sekitar nol koma nol tiga satu, dengan bias kuadrat sekitar nol koma nol nol satu dan varians sekitar nol koma nol tiga. Tunggul sendiri adalah model yang sangat sederhana dan berbias tinggi, tetapi seratus putaran menyusun fungsi yang mengikuti sinus dengan baik. Pelajarannya: bagging mengobati varians dan boosting dapat mengobati bias, sehingga pilihan bergantung pada dari mana galat berasal."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mendiagnosis sumber galat\n\nUntuk memilih jenis ensemble, bandingkan galat latih dan galat validasi. Bila keduanya tinggi, bias adalah masalahnya dan bagging tidak akan banyak membantu. Bila galat latih rendah tetapi validasi tinggi, variansnya yang besar dan bagging atau regularisasi layak dicoba. Diagnosis ini membuat kerja lebih terarah daripada mencoba semua ensemble."
+            },
+            {
+              "type": "text",
+              "markdown": "## Biaya dan perawatan\n\nEnsemble menggandakan banyak hal: waktu prediksi, memori, jumlah model yang harus dipantau, dan kemungkinan satu anggota rusak. Stacking menambah lapisan yang harus dilatih ulang bersama. Bandingkan keuntungan skor dengan biaya tersebut, dan catat daftar anggota serta versinya pada pencatatan eksperimen yang dibahas di modul berikutnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Urutan percobaan yang disarankan\n\nMulailah dengan satu model yang baik, lalu coba rata rata beberapa benih atau sampel bootstrap, lalu rata rata beberapa keluarga, dan hanya terakhir stacking. Setiap langkah menambah biaya dan risiko, jadi berhenti saat keuntungan pada data validasi tidak melebihi ketidakpastian. Pada banyak proyek langkah pertama atau kedua sudah memberi hampir seluruh keuntungan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ensemble dan penjelasan\n\nEnsemble membuat penjelasan prediksi lebih sulit, karena keputusan datang dari banyak model. Kepentingan fitur dan atribusi masih dapat dihitung untuk ensemble sebagai satu kesatuan, tetapi tidak ada pohon tunggal yang bisa digambar. Bila pengguna atau regulator menuntut penjelasan sederhana, sebuah model tunggal dengan skor sedikit lebih rendah dapat menjadi pilihan yang lebih tepat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dan angka adalah rata rata enam sampai enam puluh ulangan dengan benih tetap. Hasil stacking bergantung pada data tempat regresi logistik sudah cocok. Hasil jaringan saraf memakai jaringan kecil dan data kecil. Penguraian bias varians memakai satu fungsi sinus satu dimensi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: melatih tingkat dua dengan prediksi dalam sampel, mengira stacking selalu mengalahkan anggota terbaik, memakai suara keras saat probabilitas dibutuhkan, dan memakai bagging untuk masalah yang sebenarnya adalah bias."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nStacking memerlukan prediksi di luar lipatan. Ensemble jaringan saraf berguna hanya bila varians antar benih besar. Suara lunak mempertahankan informasi yang dibuang suara keras. Bagging menurunkan varians dan boosting dapat menurunkan bias."
+            }
+          ],
+          "quick_check": {
+            "question": "Berapa keuntungan merata ratakan enam jaringan saraf pada contoh ini?",
+            "options": [
+              "Praktis nol",
+              "Sekitar sepuluh poin"
+            ],
+            "answer_index": 0,
+            "explanation": "AUC sekitar nol koma tujuh sembilan lima untuk satu jaringan dan nol koma tujuh sembilan enam untuk enam.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-03-3-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `isi_oof(n, lipatan)` yang membuat daftar sepanjang `n` berisi `None`, lalu mengisi posisi sesuai daftar pasangan `(indeks, prediksi)` pada `lipatan`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def isi_oof(n, lipatan):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "isi_oof(4, [([0, 2], [0.1, 0.3]), ([1, 3], [0...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert isi_oof(4, [([0, 2], [0.1, 0.3]), ([1, 3], [0.2, 0.4])]) == [0.1, 0.2, 0.3, 0.4]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "isi_oof(2, [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert isi_oof(2, []) == [None, None]"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "isi_oof(0, [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert isi_oof(0, []) == []"
+              }
+            ]
+          },
+          "hint": "Tiap lipatan mengisi posisi indeksnya sendiri.",
+          "solution": "def isi_oof(n, lipatan):\n    out = [None] * n\n    for indeks, pred in lipatan:\n        for i, p in zip(indeks, pred):\n            out[i] = p\n    return out",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-03-3-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `voting_mayoritas(suara)` yang menerima daftar daftar kelas dari beberapa model dengan panjang sama dan mengembalikan kelas terbanyak per posisi.",
+          "note": "Bila seri, pilih kelas terkecil. Kembalikan daftar kosong bila `suara` kosong.",
+          "filename": "solution.py",
+          "starter_code": "def voting_mayoritas(suara):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "voting_mayoritas([[1, 0], [1, 1], [0, 1]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert voting_mayoritas([[1, 0], [1, 1], [0, 1]]) == [1, 1]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "voting_mayoritas([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert voting_mayoritas([]) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "voting_mayoritas([[1], [0]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert voting_mayoritas([[1], [0]]) == [0]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "voting_mayoritas([[2, 2], [3, 2], [3, 1]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert voting_mayoritas([[2, 2], [3, 2], [3, 1]]) == [3, 2]"
+              }
+            ]
+          },
+          "hint": "Hitung kemunculan lalu urutkan dengan kunci pasangan jumlah negatif dan kelas.",
+          "solution": "def voting_mayoritas(suara):\n    if not suara:\n        return []\n    out = []\n    for i in range(len(suara[0])):\n        hit = {}\n        for s in suara:\n            hit[s[i]] = hit.get(s[i], 0) + 1\n        out.append(sorted(hit, key=lambda k: (-hit[k], k))[0])\n    return out",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-03-3-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `rata_tertimbang(pred, bobot)` yang mengembalikan rata rata tertimbang per posisi, yaitu jumlah `bobot * prediksi` dibagi jumlah bobot, dibulatkan tiga desimal.",
+          "note": "Kembalikan `None` bila `pred` kosong atau jumlah bobot nol.",
+          "filename": "solution.py",
+          "starter_code": "def rata_tertimbang(pred, bobot):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "rata_tertimbang([[1, 2], [3, 4]], [1, 1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_tertimbang([[1, 2], [3, 4]], [1, 1]) == [2.0, 3.0]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "rata_tertimbang([], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_tertimbang([], [1]) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "rata_tertimbang([[1], [3]], [3, 1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_tertimbang([[1], [3]], [3, 1]) == [1.5]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "rata_tertimbang([[1]], [0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_tertimbang([[1]], [0]) is None"
+              }
+            ]
+          },
+          "hint": "Periksa jumlah bobot sebelum membagi.",
+          "solution": "def rata_tertimbang(pred, bobot):\n    t = sum(bobot)\n    if not pred or t == 0:\n        return None\n    n = len(pred[0])\n    return [round(sum(w * p[i] for w, p in zip(bobot, pred)) / t, 3) for i in range(n)]",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-03-3-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `biaya_ensemble(n_anggota, ms_anggota, overhead)` yang mengembalikan `n_anggota * ms_anggota + overhead` dibulatkan tiga desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def biaya_ensemble(n_anggota, ms_anggota, overhead):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "biaya_ensemble(10, 2, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert biaya_ensemble(10, 2, 5) == 25"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "biaya_ensemble(0, 2, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert biaya_ensemble(0, 2, 5) == 5"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "biaya_ensemble(3, 0.5, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert biaya_ensemble(3, 0.5, 0) == 1.5"
+              }
+            ]
+          },
+          "hint": "Overhead tetap ada walau tanpa anggota.",
+          "solution": "def biaya_ensemble(n_anggota, ms_anggota, overhead):\n    return round(n_anggota * ms_anggota + overhead, 3)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Mengapa prediksi dalam sampel merusak tingkat dua?",
+          "code": null,
+          "options": [
+            {
+              "label": "Model tingkat satu tampak sempurna pada data itu sehingga dipercaya berlebihan",
+              "description": ""
+            },
+            {
+              "label": "Data terlalu sedikit",
+              "description": ""
+            },
+            {
+              "label": "Metrik berubah",
+              "description": ""
+            },
+            {
+              "label": "Label hilang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Hafal.",
+          "explanation": "Koefisien hutan acak sekitar tujuh koma satu enam lawan sekitar satu koma empat enam tiga dengan prediksi di luar lipatan."
+        },
+        {
+          "q": "Apa hasil stacking yang benar dibanding regresi logistik sendiri pada contoh ini?",
+          "code": null,
+          "options": [
+            {
+              "label": "Tidak lebih baik, sekitar nol koma delapan nol dua lawan nol koma delapan nol lima",
+              "description": ""
+            },
+            {
+              "label": "Jauh lebih baik",
+              "description": ""
+            },
+            {
+              "label": "Jauh lebih buruk",
+              "description": ""
+            },
+            {
+              "label": "Tidak dapat dihitung",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan dua angka.",
+          "explanation": "Regresi logistik sudah cocok dengan struktur data."
+        },
+        {
+          "q": "Berapa keuntungan merata ratakan enam jaringan saraf pada contoh ini?",
+          "code": null,
+          "options": [
+            {
+              "label": "Praktis nol",
+              "description": ""
+            },
+            {
+              "label": "Sekitar sepuluh poin",
+              "description": ""
+            },
+            {
+              "label": "Sekitar lima poin",
+              "description": ""
+            },
+            {
+              "label": "Negatif besar",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat tiga baris.",
+          "explanation": "AUC sekitar nol koma tujuh sembilan lima untuk satu jaringan dan nol koma tujuh sembilan enam untuk enam."
+        },
+        {
+          "q": "Mengapa suara lunak lebih baik dari suara keras untuk AUC?",
+          "code": null,
+          "options": [
+            {
+              "label": "Suara keras hanya punya sedikit nilai skor",
+              "description": ""
+            },
+            {
+              "label": "Suara lunak memakai lebih banyak data",
+              "description": ""
+            },
+            {
+              "label": "Suara keras salah hitung",
+              "description": ""
+            },
+            {
+              "label": "AUC tidak bergantung skor",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Empat nilai.",
+          "explanation": "AUC sekitar nol koma tujuh sembilan sembilan untuk lunak lawan nol koma tujuh enam nol untuk keras."
+        },
+        {
+          "q": "Ensemble mana yang menurunkan bias pada contoh sinus?",
+          "code": null,
+          "options": [
+            {
+              "label": "Boosting dengan tunggul",
+              "description": ""
+            },
+            {
+              "label": "Bagging regresi linear",
+              "description": ""
+            },
+            {
+              "label": "Bagging pohon dalam",
+              "description": ""
+            },
+            {
+              "label": "Pohon dalam tunggal",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bertahap.",
+          "explanation": "Bias kuadrat linear sekitar nol koma satu enam delapan sedangkan boosting sekitar nol koma nol nol satu."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Melatih tingkat dua dengan prediksi dalam sampel. Lebih baik: Pakai prediksi di luar lipatan untuk melatih tingkat dua.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Melatih tingkat dua dengan prediksi dalam sampel.",
+          "fix": "Pakai prediksi di luar lipatan untuk melatih tingkat dua."
+        },
+        {
+          "mistake": "Mengira stacking selalu mengalahkan anggota terbaik.",
+          "fix": "Bandingkan dengan anggota terbaik tunggal pada data uji terpisah."
+        },
+        {
+          "mistake": "Memakai bagging untuk masalah yang sebenarnya bias.",
+          "fix": "Diagnosis galat latih dan validasi dulu, dan pertimbangkan boosting atau model lebih fleksibel."
+        }
+      ],
+      "summary": [
+        "Stacking memerlukan prediksi di luar lipatan untuk melatih tingkat dua.",
+        "Ensemble jaringan saraf berguna bila varians antar benih besar.",
+        "Suara lunak mempertahankan informasi yang dibuang suara keras.",
+        "Bagging menurunkan varians sedangkan boosting dapat menurunkan bias."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Stacking dan batasnya: kebocoran tingkat dua, jaringan saraf, suara lunak, dan bias lawan varians"
+          },
+          {
+            "type": "text",
+            "source": "Kode membangun stacking dengan hutan acak berdaun penuh dan regresi logistik sebagai tingkat satu, dan regresi logistik sebagai tingkat dua. Tingkat dua dilatih dengan prediksi dalam sampel pada satu kali, dan dengan prediksi di luar lipatan lima lipatan pada kali lain. Pembanding adalah masing masing model tingkat satu. Data latih tiga ratus butir, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.model_selection import cross_val_predict\nfrom sklearn.metrics import roc_auc_score\nprint(\"stacking dengan pelatih tingkat dua regresi logistik, prediksi tingkat satu dari hutan acak dengan daun penuh dan regresi logistik, dilatih dengan prediksi dalam sampel lawan prediksi di luar lipatan, AUC uji, tiga ratus butir latih, rata rata sepuluh ulangan\")\nprint(\"cara melatih pelatih tingkat dua | AUC uji | bobot rata rata pada hutan acak\")\nres = {\"prediksi dalam sampel\": [], \"prediksi di luar lipatan\": [], \"hanya hutan acak\": [], \"hanya regresi logistik\": []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(m):\n        X = r.normal(0, 1, (m, 6))\n        z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 0.5 * np.sin(2 * X[:, 3])\n        return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(300)\n    Xt, yt = buat(4000)\n    rf = RandomForestClassifier(60, random_state=s, n_jobs=1)\n    lr = LogisticRegression(max_iter=1000)\n    A_in = np.column_stack([rf.fit(X, y).predict_proba(X)[:, 1], lr.fit(X, y).predict_proba(X)[:, 1]])\n    A_out = np.column_stack([cross_val_predict(RandomForestClassifier(60, random_state=s, n_jobs=1), X, y, cv=5, method=\"predict_proba\")[:, 1], cross_val_predict(LogisticRegression(max_iter=1000), X, y, cv=5, method=\"predict_proba\")[:, 1]])\n    Tt = np.column_stack([rf.fit(X, y).predict_proba(Xt)[:, 1], lr.fit(X, y).predict_proba(Xt)[:, 1]])\n    for nama, A in ((\"prediksi dalam sampel\", A_in), (\"prediksi di luar lipatan\", A_out)):\n        m2 = LogisticRegression(max_iter=1000).fit(A, y)\n        res[nama].append((roc_auc_score(yt, m2.predict_proba(Tt)[:, 1]), m2.coef_[0][0]))\n    res[\"hanya hutan acak\"].append((roc_auc_score(yt, Tt[:, 0]), float(\"nan\")))\n    res[\"hanya regresi logistik\"].append((roc_auc_score(yt, Tt[:, 1]), float(\"nan\")))\nfor k, v in res.items():\n    print(k, *[round(float(a), 3) for a in np.nanmean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih jaringan saraf kecil dengan satu lapisan tersembunyi dua puluh empat unit pada tiga ratus butir, dengan benih awal berbeda. AUC uji dihitung untuk satu jaringan, rata rata tiga jaringan, dan rata rata enam jaringan, dengan simpangan baku antar ulangan, rata rata enam ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.neural_network import MLPClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"jaringan saraf kecil dengan benih awal berbeda, AUC uji dari satu jaringan lawan rata rata beberapa jaringan, tiga ratus butir latih, rata rata enam ulangan\")\nprint(\"jumlah jaringan | AUC uji rata rata ensemble | simpangan baku AUC antar ulangan\")\nks = (1, 3, 6)\nres = {k: [] for k in ks}\nfor s in range(6):\n    r = np.random.default_rng(s)\n    def buat(m):\n        X = r.normal(0, 1, (m, 6))\n        z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 1.0 * np.sin(2 * X[:, 3])\n        return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(300)\n    Xt, yt = buat(3000)\n    P = [MLPClassifier((24,), max_iter=300, alpha=1e-3, random_state=10 * s + i).fit(X, y).predict_proba(Xt)[:, 1] for i in range(6)]\n    for k in ks:\n        res[k].append(roc_auc_score(yt, np.mean(P[:k], axis=0)))\nfor k in ks:\n    print(k, round(float(np.mean(res[k])), 3), round(float(np.std(res[k])), 4))"
+          },
+          {
+            "type": "text",
+            "source": "Kode menggabungkan regresi logistik, tetangga terdekat, dan hutan acak dengan suara mayoritas keras dan dengan rata rata probabilitas lunak. Akurasi, AUC, dan log loss dihitung pada empat ribu butir uji, empat ratus butir latih, rata rata dua puluh ulangan. AUC suara keras dihitung dari porsi suara."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.neighbors import KNeighborsClassifier\nfrom sklearn.metrics import accuracy_score, log_loss, roc_auc_score\nprint(\"tiga model digabung dengan suara mayoritas keras lawan rata rata probabilitas lunak, akurasi, AUC, dan log loss, empat ratus butir latih, rata rata dua puluh ulangan\")\nprint(\"cara menggabungkan | akurasi | AUC | log loss\")\nres = {\"suara mayoritas keras\": [], \"rata rata probabilitas lunak\": []}\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(m):\n        X = r.normal(0, 1, (m, 6))\n        z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 1.0 * np.sin(2 * X[:, 3]) + 0.8 * X[:, 4] * X[:, 5]\n        return X, (r.random(m) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(400)\n    Xt, yt = buat(4000)\n    ms = [LogisticRegression(max_iter=1000), KNeighborsClassifier(25), RandomForestClassifier(60, min_samples_leaf=3, random_state=s, n_jobs=1)]\n    P = np.array([m.fit(X, y).predict_proba(Xt)[:, 1] for m in ms])\n    vote = (P > 0.5).sum(0)\n    hard = (vote >= 2).astype(int)\n    hs = vote / 3\n    soft = P.mean(0)\n    res[\"suara mayoritas keras\"].append((accuracy_score(yt, hard), roc_auc_score(yt, hs), log_loss(yt, np.clip(hs, 0.05, 0.95))))\n    res[\"rata rata probabilitas lunak\"].append((accuracy_score(yt, (soft > 0.5).astype(int)), roc_auc_score(yt, soft), log_loss(yt, np.clip(soft, 0.05, 0.95))))\nfor k, v in res.items():\n    print(k, *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode menguraikan galat uji menjadi bias kuadrat dan varians untuk hubungan sinus dengan derau, memakai enam puluh data latih berbeda masing masing seratus butir. Dibandingkan regresi linear tunggal, regresi linear bagging, pohon dalam tunggal, pohon dalam bagging, dan boosting dengan tunggul."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingRegressor\nfrom sklearn.linear_model import LinearRegression\nfrom sklearn.tree import DecisionTreeRegressor\nprint(\"regresi satu dimensi dengan hubungan sinus, galat uji dibagi menjadi bias kuadrat dan varians dengan seratus data latih berbeda, titik uji tetap, lima konfigurasi\")\nprint(\"konfigurasi | MSE uji | bias kuadrat | varians\")\nxt = np.linspace(-3, 3, 200)\nft = np.sin(xt)\ndef pas(nama, X, y, s):\n    if nama == \"regresi linear tunggal\":\n        return LinearRegression().fit(X, y).predict(xt[:, None])\n    if nama == \"pohon dalam tunggal\":\n        return DecisionTreeRegressor(random_state=s).fit(X, y).predict(xt[:, None])\n    if nama == \"pohon dalam bagging\":\n        r = np.random.default_rng(s)\n        return np.mean([DecisionTreeRegressor(random_state=t).fit(X[i], y[i]).predict(xt[:, None]) for t in range(20) for i in [r.integers(0, len(y), len(y))]], axis=0)\n    if nama == \"regresi linear bagging\":\n        r = np.random.default_rng(s)\n        return np.mean([LinearRegression().fit(X[i], y[i]).predict(xt[:, None]) for t in range(20) for i in [r.integers(0, len(y), len(y))]], axis=0)\n    return GradientBoostingRegressor(n_estimators=100, max_depth=1, learning_rate=0.3, random_state=s).fit(X, y).predict(xt[:, None])\nfor nama in (\"regresi linear tunggal\", \"regresi linear bagging\", \"pohon dalam tunggal\", \"pohon dalam bagging\", \"boosting tunggul\"):\n    P = []\n    for s in range(60):\n        r = np.random.default_rng(1000 + s)\n        X = r.uniform(-3, 3, (100, 1))\n        y = np.sin(X[:, 0]) + r.normal(0, 0.4, 100)\n        P.append(pas(nama, X, y, s))\n    P = np.array(P)\n    bias2 = np.mean((P.mean(0) - ft) ** 2)\n    var = np.mean(P.var(0))\n    mse = np.mean((P - ft) ** 2)\n    print(nama, round(float(mse), 3), round(float(bias2), 3), round(float(var), 3))"
+          }
+        ]
+      }
+    }
+  ],
+  "video": {
+    "needed": false,
+    "kind": "none",
+    "reason": "Isi modul berupa konsep dan kode yang cukup jelas dalam teks.",
+    "brief": []
+  },
+  "references": [
+    {
+      "book": "Designing Machine Learning Systems (Chip Huyen)",
+      "chapters": "bab 5"
+    }
+  ]
+}

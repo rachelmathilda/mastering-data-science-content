@@ -1,0 +1,1715 @@
+{
+  "schema_version": 2,
+  "course_id": "H5",
+  "module_no": 6,
+  "title": "Evaluasi offline",
+  "estimated_minutes": 105,
+  "learning_outcomes": [
+    "Mengukur kalibrasi dan memilih metrik serta ambang yang sesuai keputusan",
+    "Menyatakan ketidakpastian metrik dengan bootstrap dan menilai prediksi selektif",
+    "Menyusun evaluasi yang jujur: pembagian waktu, uji perturbasi, dan pemeriksaan duplikat"
+  ],
+  "lesson_count": 3,
+  "exercise_count": 12,
+  "practice_preview": {
+    "lesson_id": "H5-06-1",
+    "exercise_id": "H5-06-1-ex4",
+    "level_label": "Tantangan",
+    "code_preview": "def ece(prob, y, n_bin=5):\n    ..."
+  },
+  "lessons": [
+    {
+      "lesson_id": "H5-06-1",
+      "title": "Kalibrasi probabilitas: galat kalibrasi, skor Brier, rekalibrasi, dan pergeseran proporsi kelas",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menjelaskan arti probabilitas yang terkalibrasi dan mengukurnya",
+        "Membedakan metrik peringkat seperti AUC dari metrik kalibrasi",
+        "Merekalibrasi model dengan data terpisah",
+        "Mengoreksi probabilitas saat proporsi kelas berubah"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Evaluasi offline",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Evaluasi offline\n\nEvaluasi offline adalah menilai model pada data yang sudah dikumpulkan sebelum model dipakai langsung. Hasilnya menentukan model mana yang layak dirilis, jadi kualitas evaluasi sama pentingnya dengan kualitas model. Pelajaran pertama membahas satu aspek yang sering terlewat: apakah angka probabilitas yang dikeluarkan model dapat dipercaya sebagai probabilitas."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti terkalibrasi\n\nModel terkalibrasi bila dari semua butir yang diberi probabilitas tujuh puluh persen, kira kira tujuh puluh persen memang positif. Banyak keputusan memakai angka itu langsung: menghitung harapan biaya, memilih ambang, atau menampilkan keyakinan kepada pengguna. Model dengan peringkat bagus tetapi kalibrasi buruk dapat salah dalam semua keputusan itu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengukur kalibrasi\n\nCara umum adalah membagi probabilitas menjadi kotak, misalnya sepuluh kotak sama lebar, lalu membandingkan rata rata prediksi dengan laju positif sebenarnya pada tiap kotak. Rata rata tertimbang dari selisih mutlak itu disebut galat kalibrasi diharapkan. Ukuran lain adalah skor Brier, yaitu rata rata kuadrat selisih antara probabilitas dan label, yang menghukum peringkat dan kalibrasi sekaligus."
+            },
+            {
+              "type": "code_example",
+              "filename": "kalibrasi_tiga_model.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\ndef ece(p, y, k=10):\n    idx = np.minimum((p * k).astype(int), k - 1)\n    t = 0.0\n    for b in range(k):\n        m = idx == b\n        if m.any():\n            t += m.mean() * abs(p[m].mean() - y[m].mean())\n    return float(t)\ndef buat_red(r, n):\n    B = r.normal(0, 1, (n, 4))\n    X = np.hstack([B, B + r.normal(0, 0.3, (n, 4))])\n    z = B @ np.array([0.9, 0.7, 0.5, 0.3])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.naive_bayes import GaussianNB\nfrom sklearn.metrics import brier_score_loss, roc_auc_score\nprint(\"kalibrasi tiga model pada data dengan fitur berlebih yang saling berkorelasi, seribu butir latih dan lima ribu butir uji, galat kalibrasi diharapkan dengan sepuluh kotak, skor Brier, dan AUC, rata rata sepuluh ulangan\")\nprint(\"model | galat kalibrasi | skor Brier | AUC\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y = buat_red(r, 1000); Xt, yt = buat_red(r, 5000)\n    ms = {\"regresi logistik\": LogisticRegression(max_iter=500), \"hutan acak\": RandomForestClassifier(100, min_samples_leaf=3, random_state=0, n_jobs=1), \"Bayes naif\": GaussianNB()}\n    for nama, m in ms.items():\n        p = m.fit(X, y).predict_proba(Xt)[:, 1]\n        res.setdefault(nama, []).append((ece(p, yt), brier_score_loss(yt, p), roc_auc_score(yt, p)))\nfor nama, v in res.items():\n    print(nama, *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "kalibrasi tiga model pada data dengan fitur berlebih yang saling berkorelasi, seribu butir latih dan lima ribu butir uji, galat kalibrasi diharapkan dengan sepuluh kotak, skor Brier, dan AUC, rata rata sepuluh ulangan\nmodel | galat kalibrasi | skor Brier | AUC\nregresi logistik 0.021 0.191 0.78\nhutan acak 0.027 0.202 0.755\nBayes naif 0.078 0.2 0.776",
+              "explanation": "Kode melatih regresi logistik, hutan acak, dan Bayes naif pada seribu butir dengan fitur berlebih yang saling berkorelasi, empat fitur dasar dan empat salinan berderau. Diukur galat kalibrasi dengan sepuluh kotak, skor Brier, dan AUC pada lima ribu butir uji, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca kalibrasi tiga model\n\nRegresi logistik memberi galat kalibrasi sekitar nol koma nol dua satu, skor Brier sekitar nol koma satu sembilan satu, dan AUC sekitar nol koma tujuh delapan nol. Hutan acak memberi galat sekitar nol koma nol dua tujuh, Brier sekitar nol koma dua nol dua, dan AUC sekitar nol koma tujuh lima lima. Bayes naif memberi galat sekitar nol koma nol tujuh delapan, Brier sekitar nol koma dua nol nol, dan AUC sekitar nol koma tujuh tujuh enam."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti kalibrasi tiga model\n\nBayes naif punya galat kalibrasi sekitar tiga sampai empat kali lipat model lain walau AUC-nya hanya sedikit di bawah regresi logistik. Penjelasan yang masuk akal, tetapi tidak diuji, adalah bahwa Bayes naif menganggap fitur bebas padahal salinannya berkorelasi, sehingga bukti dihitung berulang dan probabilitas menjadi terlalu ekstrem. Hutan acak dengan daun minimum tiga ternyata tidak terlalu buruk di sini, jadi anggapan umum bahwa hutan acak selalu tidak terkalibrasi perlu diperiksa pada data sendiri."
+            },
+            {
+              "type": "text",
+              "markdown": "## Rekalibrasi\n\nModel yang tidak terkalibrasi dapat diperbaiki dengan fungsi tambahan yang memetakan probabilitas lama ke probabilitas baru. Dua cara umum adalah sigmoid, yaitu regresi logistik satu fitur pada logit probabilitas, dan isotonik, yaitu fungsi tangga yang tidak menurun. Pemetaan dilatih pada data kalibrasi yang terpisah dari data latih, bila tidak, pemetaan itu mempelajari kebiasaan model menghafal."
+            },
+            {
+              "type": "code_example",
+              "filename": "rekalibrasi.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\ndef ece(p, y, k=10):\n    idx = np.minimum((p * k).astype(int), k - 1)\n    t = 0.0\n    for b in range(k):\n        m = idx == b\n        if m.any():\n            t += m.mean() * abs(p[m].mean() - y[m].mean())\n    return float(t)\ndef buat_red(r, n):\n    B = r.normal(0, 1, (n, 4))\n    X = np.hstack([B, B + r.normal(0, 0.3, (n, 4))])\n    z = B @ np.array([0.9, 0.7, 0.5, 0.3])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.naive_bayes import GaussianNB\nfrom sklearn.isotonic import IsotonicRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"rekalibrasi pada data kalibrasi terpisah seribu butir, metode sigmoid dan isotonik, galat kalibrasi dan AUC sebelum dan sesudah, rata rata sepuluh ulangan\")\nprint(\"model dan metode | galat sebelum | galat sesudah | AUC sebelum | AUC sesudah\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y = buat_red(r, 1000); Xc, yc = buat_red(r, 1000); Xt, yt = buat_red(r, 5000)\n    for nama, m in ((\"Bayes naif\", GaussianNB()), (\"hutan acak\", RandomForestClassifier(100, min_samples_leaf=3, random_state=0, n_jobs=1))):\n        m.fit(X, y)\n        pc = np.clip(m.predict_proba(Xc)[:, 1], 1e-4, 1 - 1e-4); pt = np.clip(m.predict_proba(Xt)[:, 1], 1e-4, 1 - 1e-4)\n        lg = lambda p: np.log(p / (1 - p))\n        pl = LogisticRegression(C=1e6, max_iter=500).fit(lg(pc)[:, None], yc)\n        ps = pl.predict_proba(lg(pt)[:, None])[:, 1]\n        iso = IsotonicRegression(out_of_bounds=\"clip\", y_min=0, y_max=1).fit(pc, yc)\n        pi = iso.predict(pt)\n        for met, q in ((\"sigmoid\", ps), (\"isotonik\", pi)):\n            res.setdefault(nama + \" \" + met, []).append((ece(pt, yt), ece(q, yt), roc_auc_score(yt, pt), roc_auc_score(yt, q)))\nfor nama, v in res.items():\n    print(nama, *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "rekalibrasi pada data kalibrasi terpisah seribu butir, metode sigmoid dan isotonik, galat kalibrasi dan AUC sebelum dan sesudah, rata rata sepuluh ulangan\nmodel dan metode | galat sebelum | galat sesudah | AUC sebelum | AUC sesudah\nBayes naif sigmoid 0.08 0.021 0.775 0.775\nBayes naif isotonik 0.08 0.028 0.775 0.772\nhutan acak sigmoid 0.025 0.024 0.753 0.753\nhutan acak isotonik 0.025 0.028 0.753 0.75",
+              "explanation": "Kode merekalibrasi Bayes naif dan hutan acak dengan sigmoid dan isotonik memakai seribu butir kalibrasi terpisah. Dibandingkan galat kalibrasi dan AUC sebelum dan sesudah pada lima ribu butir uji, rata rata sepuluh ulangan."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa arti probabilitas yang terkalibrasi?",
+            "options": [
+              "Dari butir berprobabilitas tujuh puluh persen sekitar tujuh puluh persen benar positif",
+              "Urutan skor benar"
+            ],
+            "answer_index": 0,
+            "explanation": "Galat kalibrasi membandingkan rata rata prediksi dengan laju positif sebenarnya per kotak.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca rekalibrasi",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca rekalibrasi\n\nPada Bayes naif galat turun dari sekitar nol koma nol delapan nol ke sekitar nol koma nol dua satu dengan sigmoid dan ke sekitar nol koma nol dua delapan dengan isotonik. AUC tetap sekitar nol koma tujuh tujuh lima dengan sigmoid dan turun sedikit ke nol koma tujuh tujuh dua dengan isotonik. Pada hutan acak galat hampir tidak berubah, dari sekitar nol koma nol dua lima ke nol koma nol dua empat dengan sigmoid dan nol koma nol dua delapan dengan isotonik."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti rekalibrasi\n\nSigmoid mempertahankan urutan sehingga AUC tidak berubah, sedangkan isotonik dapat menggabungkan skor yang berbeda menjadi satu nilai dan sedikit menurunkan AUC. Rekalibrasi sangat menolong model yang buruk kalibrasinya, dan pada model yang sudah cukup baik, seperti hutan acak di sini, malah dapat sedikit memperburuk karena data kalibrasi hanya seribu butir. Bandingkan selalu sebelum dan sesudah pada data uji."
+            },
+            {
+              "type": "text",
+              "markdown": "## Peringkat dan kalibrasi berbeda\n\nAUC hanya bergantung pada urutan skor. Mengubah probabilitas dengan fungsi yang menaik tidak mengubah urutan, sehingga AUC tetap sama persis, tetapi kalibrasi dapat rusak berat. Karena itu AUC tinggi tidak membuktikan bahwa angka probabilitas dapat dipakai untuk menghitung biaya atau menentukan ambang."
+            },
+            {
+              "type": "code_example",
+              "filename": "transformasi_monoton.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\ndef ece(p, y, k=10):\n    idx = np.minimum((p * k).astype(int), k - 1)\n    t = 0.0\n    for b in range(k):\n        m = idx == b\n        if m.any():\n            t += m.mean() * abs(p[m].mean() - y[m].mean())\n    return float(t)\ndef buat_red(r, n):\n    B = r.normal(0, 1, (n, 4))\n    X = np.hstack([B, B + r.normal(0, 0.3, (n, 4))])\n    z = B @ np.array([0.9, 0.7, 0.5, 0.3])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import brier_score_loss, log_loss, roc_auc_score\nprint(\"transformasi monoton pada probabilitas regresi logistik, urutan tetap sehingga AUC tetap, tetapi kalibrasi berubah, rata rata sepuluh ulangan\")\nprint(\"versi | AUC | galat kalibrasi | skor Brier | log loss\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y = buat_red(r, 1000); Xt, yt = buat_red(r, 5000)\n    p = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    lg = np.log(p / (1 - p))\n    for nama, q in ((\"asli\", p), (\"pangkat tiga\", p ** 3), (\"logit dikali tiga\", 1 / (1 + np.exp(-3 * lg))), (\"logit dikali sepertiga\", 1 / (1 + np.exp(-lg / 3)))):\n        q = np.clip(q, 1e-6, 1 - 1e-6)\n        res.setdefault(nama, []).append((roc_auc_score(yt, q), ece(q, yt), brier_score_loss(yt, q), log_loss(yt, q)))\nfor nama, v in res.items():\n    print(nama, *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "transformasi monoton pada probabilitas regresi logistik, urutan tetap sehingga AUC tetap, tetapi kalibrasi berubah, rata rata sepuluh ulangan\nversi | AUC | galat kalibrasi | skor Brier | log loss\nasli 0.78 0.021 0.191 0.564\npangkat tiga 0.78 0.282 0.28 0.914\nlogit dikali tiga 0.78 0.161 0.221 0.779\nlogit dikali sepertiga 0.78 0.124 0.211 0.613",
+              "explanation": "Kode mengambil probabilitas regresi logistik dan mengubahnya dengan tiga fungsi menaik: pangkat tiga, logit dikali tiga, dan logit dibagi tiga. Dihitung AUC, galat kalibrasi, skor Brier, dan log loss pada lima ribu butir uji, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca transformasi monoton\n\nAUC tetap sekitar nol koma tujuh delapan nol pada keempat versi. Versi asli memberi galat sekitar nol koma nol dua satu dan log loss sekitar nol koma lima enam empat. Pangkat tiga memberi galat sekitar nol koma dua delapan dua, Brier sekitar nol koma dua delapan, dan log loss sekitar nol koma sembilan satu empat. Logit dikali tiga memberi galat sekitar nol koma satu enam satu dan log loss sekitar nol koma tujuh tujuh sembilan, dan logit dibagi tiga memberi galat sekitar nol koma satu dua empat dan log loss sekitar nol koma enam satu tiga."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti transformasi monoton\n\nEmpat model dengan urutan yang identik memiliki log loss dari sekitar nol koma lima enam sampai sekitar nol koma sembilan satu. AUC tidak dapat membedakannya, tetapi galat kalibrasi dan log loss dapat. Laporkan keduanya: AUC untuk kualitas urutan, dan galat kalibrasi atau log loss untuk kualitas angka probabilitas."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa AUC sama pada empat versi transformasi monoton padahal log loss berbeda?",
+            "options": [
+              "AUC memakai label",
+              "AUC hanya bergantung pada urutan skor"
+            ],
+            "answer_index": 1,
+            "explanation": "AUC sekitar nol koma tujuh delapan nol pada keempatnya, log loss dari sekitar nol koma lima enam sampai nol koma sembilan satu.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Pergeseran proporsi kelas",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Pergeseran proporsi kelas\n\nKalibrasi juga rusak bila proporsi kelas pada data baru berbeda dari data latih. Model memperkirakan peluang dengan proporsi kelas latih terbawa di dalamnya. Bila proporsi positif turun dari setengah menjadi sepuluh persen, probabilitas keluaran menjadi terlalu tinggi secara sistematis."
+            },
+            {
+              "type": "code_example",
+              "filename": "pergeseran_proporsi.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import brier_score_loss\nprint(\"pergeseran proporsi kelas: model dilatih dengan proporsi positif sekitar setengah lalu diuji dengan proporsi positif sepuluh persen, rata rata prediksi lawan laju sebenarnya, dan koreksi intersep, rata rata sepuluh ulangan\")\nres = []\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(3000); Xb, yb = buat(60000)\n    pos = np.where(yb == 1)[0]; neg = np.where(yb == 0)[0]\n    nn = 6000\n    ip = r.choice(pos, nn // 9, replace=False)\n    idx = np.concatenate([ip, r.choice(neg, nn, replace=False)])\n    Xt, yt = Xb[idx], yb[idx]\n    m = LogisticRegression(max_iter=500).fit(X, y)\n    p = m.predict_proba(Xt)[:, 1]\n    lg = np.log(p / (1 - p))\n    sh = math.log(yt.mean() / (1 - yt.mean())) - math.log(y.mean() / (1 - y.mean()))\n    q = 1 / (1 + np.exp(-(lg + sh)))\n    res.append((y.mean(), yt.mean(), p.mean(), q.mean(), brier_score_loss(yt, p), brier_score_loss(yt, q)))\na = np.mean(res, axis=0)\nprint(\"proporsi positif latih\", round(float(a[0]), 3), \"proporsi positif uji\", round(float(a[1]), 3))\nprint(\"rata rata prediksi sebelum koreksi\", round(float(a[2]), 3), \"sesudah koreksi\", round(float(a[3]), 3))\nprint(\"skor Brier sebelum koreksi\", round(float(a[4]), 4), \"sesudah koreksi\", round(float(a[5]), 4))",
+              "expected_output_note": "pergeseran proporsi kelas: model dilatih dengan proporsi positif sekitar setengah lalu diuji dengan proporsi positif sepuluh persen, rata rata prediksi lawan laju sebenarnya, dan koreksi intersep, rata rata sepuluh ulangan\nproporsi positif latih 0.501 proporsi positif uji 0.1\nrata rata prediksi sebelum koreksi 0.387 sesudah koreksi 0.1\nskor Brier sebelum koreksi 0.1798 sesudah koreksi 0.0758",
+              "explanation": "Kode melatih regresi logistik pada data berproporsi positif sekitar setengah, lalu mengujinya pada data berproporsi positif sepuluh persen. Dibandingkan rata rata prediksi dan skor Brier sebelum dan sesudah menggeser intersep sebesar selisih logit proporsi, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pergeseran proporsi\n\nProporsi positif latih sekitar nol koma lima nol satu dan proporsi positif uji nol koma satu. Rata rata prediksi sebelum koreksi sekitar nol koma tiga delapan tujuh, jauh di atas laju sebenarnya. Setelah menggeser logit sebesar selisih logit proporsi, rata rata prediksi menjadi sekitar nol koma satu. Skor Brier turun dari sekitar nol koma satu tujuh sembilan delapan ke nol koma nol tujuh lima delapan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti pergeseran proporsi\n\nKoreksi intersep sederhana memperbaiki kalibrasi jika yang berubah hanya proporsi kelas dan hubungan fitur dengan label tetap. Itu asumsi yang kuat dan tidak selalu benar di dunia nyata. Pada simulasi ini asumsi itu benar karena saya membuat data dengan cara itu, sehingga perbaikan sebesar ini adalah batas atas yang optimistis."
+            },
+            {
+              "type": "text",
+              "markdown": "## Diagram keandalan\n\nSelain angka tunggal, galat kalibrasi sebaiknya dilihat sebagai diagram keandalan: sumbu datar rata rata prediksi per kotak, sumbu tegak laju positif sebenarnya, dan garis diagonal sebagai kalibrasi sempurna. Diagram menunjukkan arah kesalahan, apakah model terlalu yakin di ujung atau terlalu ragu di tengah, yang tidak terlihat dari satu angka. Kotak yang hampir kosong perlu ditandai karena rata ratanya tidak stabil."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kapan kalibrasi penting\n\nKalibrasi sangat penting bila probabilitas dipakai langsung: menghitung harapan biaya, menampilkan keyakinan kepada pengguna, atau menggabungkan keluaran beberapa model. Bila model hanya dipakai untuk mengurutkan, misalnya memilih seratus kandidat teratas, kalibrasi kurang penting dan AUC atau presisi pada peringkat atas lebih relevan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dengan hubungan logistik yang saya pilih, sehingga regresi logistik sudah cocok dan tidak perlu rekalibrasi. Hasil Bayes naif bergantung pada fitur berlebih yang saya sengaja buat. Galat kalibrasi dengan sepuluh kotak peka pada ukuran data dan jumlah kotak, dan angka kecil seperti nol koma nol dua perlu dibaca dengan hati hati."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa pengaruh rekalibrasi sigmoid terhadap AUC?",
+            "options": [
+              "Tidak berubah karena urutan dipertahankan",
+              "Naik banyak"
+            ],
+            "answer_index": 0,
+            "explanation": "AUC Bayes naif tetap sekitar nol koma tujuh tujuh lima setelah sigmoid.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-06-1-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `brier(prob, y)` yang mengembalikan rata rata kuadrat selisih antara probabilitas dan label dibulatkan empat desimal.",
+          "note": "Kembalikan `None` bila daftar kosong.",
+          "filename": "solution.py",
+          "starter_code": "def brier(prob, y):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "brier([0.5, 0.5], [1, 0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert brier([0.5, 0.5], [1, 0]) == 0.25"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "brier([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert brier([], []) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "brier([1.0, 0.0], [1, 0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert brier([1.0, 0.0], [1, 0]) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "brier([0.8, 0.2], [1, 1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert brier([0.8, 0.2], [1, 1]) == 0.34"
+              }
+            ]
+          },
+          "hint": "Jumlahkan kuadrat selisih lalu bagi banyak butir.",
+          "solution": "def brier(prob, y):\n    if not prob:\n        return None\n    return round(sum((p - t) ** 2 for p, t in zip(prob, y)) / len(prob), 4)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-06-1-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `bin_prob(p, n_bin)` yang mengembalikan nomor kotak dari nol untuk probabilitas `p` dengan `n_bin` kotak sama lebar, dan menempatkan `p` sama dengan satu pada kotak terakhir.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def bin_prob(p, n_bin):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bin_prob(0.05, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bin_prob(0.05, 10) == 0"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bin_prob(1.0, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bin_prob(1.0, 10) == 9"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bin_prob(0.5, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bin_prob(0.5, 5) == 2"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "bin_prob(0.999, 4)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bin_prob(0.999, 4) == 3"
+              }
+            ]
+          },
+          "hint": "Kalikan dengan `n_bin`, ambil bagian bulat, dan batasi dengan `min`.",
+          "solution": "def bin_prob(p, n_bin):\n    return min(int(p * n_bin), n_bin - 1)",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-06-1-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `geser_intersep(p, delta)` yang mengubah probabilitas `p` menjadi logit, menambah `delta`, lalu mengubahnya kembali menjadi probabilitas dibulatkan empat desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def geser_intersep(p, delta):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "geser_intersep(0.5, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert geser_intersep(0.5, 0) == 0.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "geser_intersep(0.5, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert geser_intersep(0.5, 1) == 0.7311"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "geser_intersep(0.9, -1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert geser_intersep(0.9, -1) == 0.768"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "geser_intersep(0.1, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert geser_intersep(0.1, 0) == 0.1"
+              }
+            ]
+          },
+          "hint": "Logit adalah `log(p / (1 - p))` dan balikannya adalah sigmoid.",
+          "solution": "def geser_intersep(p, delta):\n    import math\n    logit = math.log(p / (1 - p)) + delta\n    return round(1 / (1 + math.exp(-logit)), 4)",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-06-1-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `ece(prob, y, n_bin=5)` yang menempatkan tiap probabilitas pada kotak sama lebar (probabilitas satu pada kotak terakhir), lalu menjumlahkan porsi butir kotak dikali selisih mutlak antara rata rata probabilitas dan rata rata label di kotak itu.",
+          "note": "Bulatkan empat desimal dan kembalikan `None` bila kosong.",
+          "filename": "solution.py",
+          "starter_code": "def ece(prob, y, n_bin=5):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "ece([0.9, 0.9, 0.1, 0.1], [1, 1, 0, 0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ece([0.9, 0.9, 0.1, 0.1], [1, 1, 0, 0]) == 0.1"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "ece([0.9, 0.9, 0.1, 0.1], [1, 0, 1, 0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ece([0.9, 0.9, 0.1, 0.1], [1, 0, 1, 0]) == 0.4"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "ece([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ece([], []) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "ece([0.5, 0.5], [1, 0], 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ece([0.5, 0.5], [1, 0], 2) == 0.0"
+              }
+            ]
+          },
+          "hint": "Kelompokkan butir dalam kamus menurut nomor kotak.",
+          "solution": "def ece(prob, y, n_bin=5):\n    n = len(prob)\n    if n == 0:\n        return None\n    kotak = {}\n    for p, t in zip(prob, y):\n        kotak.setdefault(min(int(p * n_bin), n_bin - 1), []).append((p, t))\n    total = 0.0\n    for isi in kotak.values():\n        rp = sum(p for p, _ in isi) / len(isi)\n        rt = sum(t for _, t in isi) / len(isi)\n        total += len(isi) / n * abs(rp - rt)\n    return round(total, 4)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa arti probabilitas yang terkalibrasi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Dari butir berprobabilitas tujuh puluh persen sekitar tujuh puluh persen benar positif",
+              "description": ""
+            },
+            {
+              "label": "Urutan skor benar",
+              "description": ""
+            },
+            {
+              "label": "Akurasi tinggi",
+              "description": ""
+            },
+            {
+              "label": "Loss nol",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Peluang dan frekuensi.",
+          "explanation": "Galat kalibrasi membandingkan rata rata prediksi dengan laju positif sebenarnya per kotak."
+        },
+        {
+          "q": "Mengapa AUC sama pada empat versi transformasi monoton padahal log loss berbeda?",
+          "code": null,
+          "options": [
+            {
+              "label": "AUC hanya bergantung pada urutan skor",
+              "description": ""
+            },
+            {
+              "label": "AUC memakai label",
+              "description": ""
+            },
+            {
+              "label": "Data berbeda",
+              "description": ""
+            },
+            {
+              "label": "Model berbeda",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Urutan tidak berubah.",
+          "explanation": "AUC sekitar nol koma tujuh delapan nol pada keempatnya, log loss dari sekitar nol koma lima enam sampai nol koma sembilan satu."
+        },
+        {
+          "q": "Apa pengaruh rekalibrasi sigmoid terhadap AUC?",
+          "code": null,
+          "options": [
+            {
+              "label": "Tidak berubah karena urutan dipertahankan",
+              "description": ""
+            },
+            {
+              "label": "Naik banyak",
+              "description": ""
+            },
+            {
+              "label": "Turun banyak",
+              "description": ""
+            },
+            {
+              "label": "Menjadi nol",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Sigmoid menaik.",
+          "explanation": "AUC Bayes naif tetap sekitar nol koma tujuh tujuh lima setelah sigmoid."
+        },
+        {
+          "q": "Mengapa data kalibrasi harus terpisah dari data latih?",
+          "code": null,
+          "options": [
+            {
+              "label": "Model yang menghafal data latih memberi probabilitas yang terlalu yakin pada data itu",
+              "description": ""
+            },
+            {
+              "label": "Agar data lebih banyak",
+              "description": ""
+            },
+            {
+              "label": "Agar pelatihan lebih cepat",
+              "description": ""
+            },
+            {
+              "label": "Agar label berubah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Menghafal.",
+          "explanation": "Pemetaan harus dipelajari dari perilaku model pada data yang belum dilihat."
+        },
+        {
+          "q": "Apa gejala pergeseran proporsi kelas pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Rata rata prediksi sekitar nol koma tiga delapan tujuh sedangkan laju sebenarnya nol koma satu",
+              "description": ""
+            },
+            {
+              "label": "AUC nol",
+              "description": ""
+            },
+            {
+              "label": "Skor Brier negatif",
+              "description": ""
+            },
+            {
+              "label": "Data kosong",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan rata rata prediksi.",
+          "explanation": "Koreksi intersep menurunkan Brier dari sekitar nol koma satu tujuh sembilan delapan ke nol koma nol tujuh lima delapan pada simulasi ini."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menganggap AUC tinggi berarti probabilitas dapat dipercaya. Lebih baik: Ukur juga galat kalibrasi atau log loss pada data uji.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menganggap AUC tinggi berarti probabilitas dapat dipercaya.",
+          "fix": "Ukur juga galat kalibrasi atau log loss pada data uji."
+        },
+        {
+          "mistake": "Merekalibrasi memakai data latih yang sama.",
+          "fix": "Pakai data kalibrasi terpisah lalu bandingkan sebelum dan sesudah pada data uji."
+        },
+        {
+          "mistake": "Memakai probabilitas lama saat proporsi kelas berubah.",
+          "fix": "Periksa rata rata prediksi terhadap laju sebenarnya dan koreksi bila asumsinya berlaku."
+        }
+      ],
+      "summary": [
+        "Kalibrasi mengukur apakah angka probabilitas sesuai laju nyata.",
+        "AUC tidak melihat kalibrasi, laporkan galat kalibrasi atau log loss juga.",
+        "Rekalibrasi dilatih pada data terpisah dan dicek sebelum dan sesudah.",
+        "Pergeseran proporsi kelas merusak kalibrasi dan dapat dikoreksi bila asumsinya berlaku."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Kalibrasi probabilitas: galat kalibrasi, skor Brier, rekalibrasi, dan pergeseran proporsi kelas"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik, hutan acak, dan Bayes naif pada seribu butir dengan fitur berlebih yang saling berkorelasi, empat fitur dasar dan empat salinan berderau. Diukur galat kalibrasi dengan sepuluh kotak, skor Brier, dan AUC pada lima ribu butir uji, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\ndef ece(p, y, k=10):\n    idx = np.minimum((p * k).astype(int), k - 1)\n    t = 0.0\n    for b in range(k):\n        m = idx == b\n        if m.any():\n            t += m.mean() * abs(p[m].mean() - y[m].mean())\n    return float(t)\ndef buat_red(r, n):\n    B = r.normal(0, 1, (n, 4))\n    X = np.hstack([B, B + r.normal(0, 0.3, (n, 4))])\n    z = B @ np.array([0.9, 0.7, 0.5, 0.3])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.naive_bayes import GaussianNB\nfrom sklearn.metrics import brier_score_loss, roc_auc_score\nprint(\"kalibrasi tiga model pada data dengan fitur berlebih yang saling berkorelasi, seribu butir latih dan lima ribu butir uji, galat kalibrasi diharapkan dengan sepuluh kotak, skor Brier, dan AUC, rata rata sepuluh ulangan\")\nprint(\"model | galat kalibrasi | skor Brier | AUC\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y = buat_red(r, 1000); Xt, yt = buat_red(r, 5000)\n    ms = {\"regresi logistik\": LogisticRegression(max_iter=500), \"hutan acak\": RandomForestClassifier(100, min_samples_leaf=3, random_state=0, n_jobs=1), \"Bayes naif\": GaussianNB()}\n    for nama, m in ms.items():\n        p = m.fit(X, y).predict_proba(Xt)[:, 1]\n        res.setdefault(nama, []).append((ece(p, yt), brier_score_loss(yt, p), roc_auc_score(yt, p)))\nfor nama, v in res.items():\n    print(nama, *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode merekalibrasi Bayes naif dan hutan acak dengan sigmoid dan isotonik memakai seribu butir kalibrasi terpisah. Dibandingkan galat kalibrasi dan AUC sebelum dan sesudah pada lima ribu butir uji, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\ndef ece(p, y, k=10):\n    idx = np.minimum((p * k).astype(int), k - 1)\n    t = 0.0\n    for b in range(k):\n        m = idx == b\n        if m.any():\n            t += m.mean() * abs(p[m].mean() - y[m].mean())\n    return float(t)\ndef buat_red(r, n):\n    B = r.normal(0, 1, (n, 4))\n    X = np.hstack([B, B + r.normal(0, 0.3, (n, 4))])\n    z = B @ np.array([0.9, 0.7, 0.5, 0.3])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.naive_bayes import GaussianNB\nfrom sklearn.isotonic import IsotonicRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"rekalibrasi pada data kalibrasi terpisah seribu butir, metode sigmoid dan isotonik, galat kalibrasi dan AUC sebelum dan sesudah, rata rata sepuluh ulangan\")\nprint(\"model dan metode | galat sebelum | galat sesudah | AUC sebelum | AUC sesudah\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y = buat_red(r, 1000); Xc, yc = buat_red(r, 1000); Xt, yt = buat_red(r, 5000)\n    for nama, m in ((\"Bayes naif\", GaussianNB()), (\"hutan acak\", RandomForestClassifier(100, min_samples_leaf=3, random_state=0, n_jobs=1))):\n        m.fit(X, y)\n        pc = np.clip(m.predict_proba(Xc)[:, 1], 1e-4, 1 - 1e-4); pt = np.clip(m.predict_proba(Xt)[:, 1], 1e-4, 1 - 1e-4)\n        lg = lambda p: np.log(p / (1 - p))\n        pl = LogisticRegression(C=1e6, max_iter=500).fit(lg(pc)[:, None], yc)\n        ps = pl.predict_proba(lg(pt)[:, None])[:, 1]\n        iso = IsotonicRegression(out_of_bounds=\"clip\", y_min=0, y_max=1).fit(pc, yc)\n        pi = iso.predict(pt)\n        for met, q in ((\"sigmoid\", ps), (\"isotonik\", pi)):\n            res.setdefault(nama + \" \" + met, []).append((ece(pt, yt), ece(q, yt), roc_auc_score(yt, pt), roc_auc_score(yt, q)))\nfor nama, v in res.items():\n    print(nama, *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode mengambil probabilitas regresi logistik dan mengubahnya dengan tiga fungsi menaik: pangkat tiga, logit dikali tiga, dan logit dibagi tiga. Dihitung AUC, galat kalibrasi, skor Brier, dan log loss pada lima ribu butir uji, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\ndef ece(p, y, k=10):\n    idx = np.minimum((p * k).astype(int), k - 1)\n    t = 0.0\n    for b in range(k):\n        m = idx == b\n        if m.any():\n            t += m.mean() * abs(p[m].mean() - y[m].mean())\n    return float(t)\ndef buat_red(r, n):\n    B = r.normal(0, 1, (n, 4))\n    X = np.hstack([B, B + r.normal(0, 0.3, (n, 4))])\n    z = B @ np.array([0.9, 0.7, 0.5, 0.3])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import brier_score_loss, log_loss, roc_auc_score\nprint(\"transformasi monoton pada probabilitas regresi logistik, urutan tetap sehingga AUC tetap, tetapi kalibrasi berubah, rata rata sepuluh ulangan\")\nprint(\"versi | AUC | galat kalibrasi | skor Brier | log loss\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y = buat_red(r, 1000); Xt, yt = buat_red(r, 5000)\n    p = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    lg = np.log(p / (1 - p))\n    for nama, q in ((\"asli\", p), (\"pangkat tiga\", p ** 3), (\"logit dikali tiga\", 1 / (1 + np.exp(-3 * lg))), (\"logit dikali sepertiga\", 1 / (1 + np.exp(-lg / 3)))):\n        q = np.clip(q, 1e-6, 1 - 1e-6)\n        res.setdefault(nama, []).append((roc_auc_score(yt, q), ece(q, yt), brier_score_loss(yt, q), log_loss(yt, q)))\nfor nama, v in res.items():\n    print(nama, *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik pada data berproporsi positif sekitar setengah, lalu mengujinya pada data berproporsi positif sepuluh persen. Dibandingkan rata rata prediksi dan skor Brier sebelum dan sesudah menggeser intersep sebesar selisih logit proporsi, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import brier_score_loss\nprint(\"pergeseran proporsi kelas: model dilatih dengan proporsi positif sekitar setengah lalu diuji dengan proporsi positif sepuluh persen, rata rata prediksi lawan laju sebenarnya, dan koreksi intersep, rata rata sepuluh ulangan\")\nres = []\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(3000); Xb, yb = buat(60000)\n    pos = np.where(yb == 1)[0]; neg = np.where(yb == 0)[0]\n    nn = 6000\n    ip = r.choice(pos, nn // 9, replace=False)\n    idx = np.concatenate([ip, r.choice(neg, nn, replace=False)])\n    Xt, yt = Xb[idx], yb[idx]\n    m = LogisticRegression(max_iter=500).fit(X, y)\n    p = m.predict_proba(Xt)[:, 1]\n    lg = np.log(p / (1 - p))\n    sh = math.log(yt.mean() / (1 - yt.mean())) - math.log(y.mean() / (1 - y.mean()))\n    q = 1 / (1 + np.exp(-(lg + sh)))\n    res.append((y.mean(), yt.mean(), p.mean(), q.mean(), brier_score_loss(yt, p), brier_score_loss(yt, q)))\na = np.mean(res, axis=0)\nprint(\"proporsi positif latih\", round(float(a[0]), 3), \"proporsi positif uji\", round(float(a[1]), 3))\nprint(\"rata rata prediksi sebelum koreksi\", round(float(a[2]), 3), \"sesudah koreksi\", round(float(a[3]), 3))\nprint(\"skor Brier sebelum koreksi\", round(float(a[4]), 4), \"sesudah koreksi\", round(float(a[5]), 4))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H5-06-2",
+      "title": "Memilih metrik dan ambang: ketidakseimbangan kelas, biaya, selang kepercayaan, dan prediksi selektif",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Memilih metrik yang peka pada kelas langka dan membandingkannya dengan akurasi",
+        "Memilih ambang berdasarkan biaya kesalahan pada data validasi",
+        "Mengukur ketidakpastian metrik dengan bootstrap",
+        "Menilai prediksi selektif lewat kurva cakupan dan akurasi"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Metrik harus sesuai keputusan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Metrik harus sesuai keputusan\n\nSatu model dapat tampak bagus atau buruk tergantung metrik yang dipilih. Metrik yang baik mencerminkan keputusan yang akan diambil dengan model itu: apa yang berharga, apa yang mahal, dan seberapa langka kejadian yang dicari. Pelajaran ini menunjukkan empat kasus tempat pilihan metrik mengubah kesimpulan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Akurasi pada kelas langka\n\nBila hanya sebagian kecil butir positif, model yang selalu menebak negatif sudah punya akurasi tinggi. Akurasi menjadi tidak informatif karena didominasi kelas besar. Metrik yang fokus pada kelas positif, seperti rata rata presisi, lebih peka. Rata rata presisi adalah luas di bawah kurva presisi terhadap recall."
+            },
+            {
+              "type": "code_example",
+              "filename": "kelas_langka.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import accuracy_score, average_precision_score, roc_auc_score\nprint(\"sinyal yang sama pada tiga proporsi positif, sekitar satu persen, tujuh persen, dan dua puluh empat persen, ROC AUC, rata rata presisi, dan akurasi, rata rata sepuluh ulangan\")\nprint(\"proporsi positif | akurasi | ROC AUC | rata rata presisi | akurasi model yang selalu menebak negatif\")\nfor b, nama in ((-5.5, \"sekitar satu persen\"), (-3.4, \"sekitar tujuh persen\"), (-1.6, \"sekitar dua puluh empat persen\")):\n    res = []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(n):\n            X = r.normal(0, 1, (n, 4))\n            z = X @ np.array([1.0, 0.8, 0.6, 0.4]) + b\n            return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n        X, y = buat(30000); Xt, yt = buat(30000)\n        m = LogisticRegression(max_iter=500).fit(X, y)\n        p = m.predict_proba(Xt)[:, 1]\n        res.append((yt.mean(), accuracy_score(yt, p > 0.5), roc_auc_score(yt, p), average_precision_score(yt, p), 1 - yt.mean()))\n    print(nama, *[round(float(v), 3) for v in np.mean(res, axis=0)])",
+              "expected_output_note": "sinyal yang sama pada tiga proporsi positif, sekitar satu persen, tujuh persen, dan dua puluh empat persen, ROC AUC, rata rata presisi, dan akurasi, rata rata sepuluh ulangan\nproporsi positif | akurasi | ROC AUC | rata rata presisi | akurasi model yang selalu menebak negatif\nsekitar satu persen 0.011 0.989 0.843 0.101 0.989\nsekitar tujuh persen 0.07 0.932 0.831 0.331 0.93\nsekitar dua puluh empat persen 0.239 0.805 0.813 0.598 0.761",
+              "explanation": "Kode memakai sinyal yang sama pada tiga tingkat kelangkaan kelas positif, sekitar satu persen, tujuh persen, dan dua puluh empat persen, dengan menggeser intersep. Regresi logistik dilatih pada tiga puluh ribu butir, lalu dihitung akurasi, ROC AUC, rata rata presisi, dan akurasi model yang selalu menebak negatif pada tiga puluh ribu butir uji, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca kelas langka\n\nPada proporsi positif sekitar nol koma nol satu satu, akurasi sekitar nol koma sembilan delapan sembilan, tepat sama dengan model yang selalu menebak negatif. ROC AUC sekitar nol koma delapan empat tiga, sedangkan rata rata presisi hanya sekitar nol koma satu nol satu. Pada proporsi sekitar nol koma nol tujuh, akurasi sekitar nol koma sembilan tiga dua dan AUC sekitar nol koma delapan tiga satu, dengan rata rata presisi sekitar nol koma tiga tiga satu. Pada proporsi sekitar nol koma dua tiga sembilan, akurasi sekitar nol koma delapan nol lima, AUC sekitar nol koma delapan satu tiga, dan rata rata presisi sekitar nol koma lima sembilan delapan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti kelas langka\n\nSinyalnya hampir sama, tetapi rata rata presisi turun dari sekitar nol koma enam ke sekitar nol koma satu seiring kelas makin langka, sedangkan ROC AUC bergerak hanya sekitar tiga poin. ROC AUC tidak peka pada kelangkaan, sehingga model yang tampak baik dengan AUC sekitar nol koma delapan empat tetap dapat menghasilkan hampir semua peringatan palsu bila positifnya sangat langka. Untuk keputusan yang mengutamakan butir positif, laporkan rata rata presisi atau presisi pada ambang yang dipakai."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ambang berbasis biaya\n\nAmbang setengah hanya masuk akal bila dua jenis kesalahan sama mahalnya. Bila salah negatif jauh lebih mahal dari salah positif, ambang yang baik lebih rendah. Pilihlah ambang dengan mencoba daftar kandidat pada data validasi dan memilih yang menghasilkan biaya total terkecil, lalu laporkan biaya pada data uji."
+            },
+            {
+              "type": "code_example",
+              "filename": "ambang_biaya.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"ambang berbasis biaya: salah negatif berharga sepuluh dan salah positif berharga satu, ambang dipilih pada data validasi lawan ambang setengah, biaya rata rata per seribu butir uji, rata rata dua puluh ulangan, proporsi positif sekitar sepuluh persen\")\nprint(\"cara memilih ambang | ambang rata rata | biaya per seribu butir uji\")\nres = {\"ambang setengah\": ([], []), \"ambang terbaik pada validasi\": ([], [])}\ngrid = np.arange(0.02, 0.98, 0.02)\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4]) - 3.0\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(5000); Xv, yv = buat(5000); Xt, yt = buat(20000)\n    m = LogisticRegression(max_iter=500).fit(X, y)\n    pv = m.predict_proba(Xv)[:, 1]; pt = m.predict_proba(Xt)[:, 1]\n    def biaya(p, yy, t):\n        pr = p > t\n        return (10 * np.sum((~pr) & (yy == 1)) + np.sum(pr & (yy == 0))) / len(yy) * 1000\n    tb = grid[int(np.argmin([biaya(pv, yv, t) for t in grid]))]\n    for nama, t in ((\"ambang setengah\", 0.5), (\"ambang terbaik pada validasi\", tb)):\n        res[nama][0].append(t); res[nama][1].append(biaya(pt, yt, t))\nfor nama, (a, b) in res.items():\n    print(nama, round(float(np.mean(a)), 3), round(float(np.mean(b)), 1))",
+              "expected_output_note": "ambang berbasis biaya: salah negatif berharga sepuluh dan salah positif berharga satu, ambang dipilih pada data validasi lawan ambang setengah, biaya rata rata per seribu butir uji, rata rata dua puluh ulangan, proporsi positif sekitar sepuluh persen\ncara memilih ambang | ambang rata rata | biaya per seribu butir uji\nambang setengah 0.5 821.3\nambang terbaik pada validasi 0.098 469.2",
+              "explanation": "Kode memberi harga sepuluh untuk salah negatif dan satu untuk salah positif pada data dengan proporsi positif sekitar sepuluh persen. Ambang setengah dibandingkan dengan ambang terbaik yang dipilih pada lima ribu butir validasi. Dilaporkan biaya per seribu butir uji, rata rata dua puluh ulangan."
+            }
+          ],
+          "quick_check": {
+            "question": "Berapa akurasi model yang selalu menebak negatif pada kelas positif sekitar satu persen?",
+            "options": [
+              "Sekitar nol koma sembilan delapan sembilan, sama dengan model contoh",
+              "Sekitar setengah"
+            ],
+            "answer_index": 0,
+            "explanation": "Rata rata presisi model contoh hanya sekitar nol koma satu nol satu.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca ambang biaya",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca ambang biaya\n\nAmbang setengah memberi biaya sekitar delapan ratus dua puluh satu per seribu butir uji. Ambang terbaik pada validasi, rata rata sekitar nol koma nol sembilan delapan, memberi biaya sekitar empat ratus enam puluh sembilan. Penghematannya sekitar tiga ratus lima puluh dua, kira kira empat puluh tiga persen."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti ambang biaya\n\nMemilih ambang pada data validasi, bukan pada data uji, menjaga angka uji tetap jujur. Hasil ini bergantung pada rasio harga sepuluh banding satu yang saya pilih, dan pada data nyata harga kesalahan perlu ditetapkan bersama pihak yang menanggung biayanya. Ambang yang dipilih sebaiknya dicatat bersama versi model karena ia ikut menentukan perilaku sistem."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ketidakpastian metrik\n\nMetrik pada data uji adalah perkiraan, dan data uji kecil memberi perkiraan yang goyah. Bootstrap menghitung selang kepercayaan dengan cara mengambil ulang butir uji dengan pengembalian berkali kali, menghitung metrik tiap kali, lalu mengambil persentil dua koma lima dan sembilan tujuh koma lima dari hasilnya."
+            },
+            {
+              "type": "code_example",
+              "filename": "selang_bootstrap.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"selang kepercayaan bootstrap untuk AUC uji pada tiga ukuran data uji, lebar rata rata selang sembilan puluh lima persen dan seberapa sering selang memuat AUC sebenarnya, dua puluh ulangan, enam puluh bootstrap\")\nprint(\"ukuran data uji | lebar rata rata selang | cakupan selang | simpangan baku AUC uji antar ulangan\")\nr0 = np.random.default_rng(99)\ndef buat(r, n):\n    X = r.normal(0, 1, (n, 4))\n    z = X @ np.array([1.0, 0.8, 0.6, 0.4])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nres = {100: [], 500: [], 2000: []}\nfor s in range(20):\n    r = np.random.default_rng(s)\n    X, y = buat(r, 1000)\n    m = LogisticRegression(max_iter=500).fit(X, y)\n    Xb, yb = buat(r, 40000)\n    benar = roc_auc_score(yb, m.predict_proba(Xb)[:, 1])\n    for n in res:\n        Xt, yt = buat(r, n)\n        p = m.predict_proba(Xt)[:, 1]\n        a = roc_auc_score(yt, p)\n        bs = []\n        for _ in range(60):\n            i = r.integers(0, n, n)\n            if yt[i].min() == yt[i].max():\n                continue\n            bs.append(roc_auc_score(yt[i], p[i]))\n        lo, hi = np.percentile(bs, [2.5, 97.5])\n        res[n].append((hi - lo, lo <= benar <= hi, a))\nfor n, v in res.items():\n    v = np.array(v, dtype=float)\n    print(n, round(float(v[:, 0].mean()), 3), round(float(v[:, 1].mean()), 3), round(float(v[:, 2].std()), 3))",
+              "expected_output_note": "selang kepercayaan bootstrap untuk AUC uji pada tiga ukuran data uji, lebar rata rata selang sembilan puluh lima persen dan seberapa sering selang memuat AUC sebenarnya, dua puluh ulangan, enam puluh bootstrap\nukuran data uji | lebar rata rata selang | cakupan selang | simpangan baku AUC uji antar ulangan\n100 0.156 0.9 0.042\n500 0.07 0.9 0.019\n2000 0.036 1.0 0.009",
+              "explanation": "Kode melatih regresi logistik pada seribu butir lalu menghitung selang bootstrap sembilan puluh lima persen untuk AUC pada data uji berukuran seratus, lima ratus, dan dua ribu, dengan enam puluh pengambilan ulang. AUC sebenarnya diperkirakan dari empat puluh ribu butir. Dua puluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca selang bootstrap\n\nLebar selang rata rata sekitar nol koma satu lima enam pada seratus butir uji, nol koma nol tujuh nol pada lima ratus, dan nol koma nol tiga enam pada dua ribu. Simpangan baku AUC antar ulangan sekitar nol koma nol empat dua, nol koma nol satu sembilan, dan nol koma nol nol sembilan. Selang memuat AUC sebenarnya pada sembilan dari sepuluh ulangan untuk dua ukuran pertama dan pada semua ulangan untuk dua ribu butir."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti selang bootstrap\n\nLebar selang mengecil kira kira dengan akar ukuran data: dari seratus ke dua ribu butir, ukuran naik dua puluh kali lipat dan lebar turun sekitar empat kali lipat. Pada seratus butir uji, selisih AUC sekitar dua poin antar dua model jelas berada di dalam derau. Angka cakupan berasal dari dua puluh ulangan, sehingga satu ulangan berubah memindahkan angkanya lima poin dan cakupan ini hanya gambaran kasar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Prediksi selektif\n\nPada sebagian sistem model boleh menolak menjawab bila ia tidak yakin, dan butir itu diserahkan ke manusia. Mutu sistem lalu dinilai dari dua ukuran sekaligus: cakupan, yaitu porsi butir yang dijawab, dan akurasi pada butir yang dijawab. Kurva keduanya menunjukkan berapa banyak akurasi yang dapat dibeli dengan mengurangi cakupan."
+            },
+            {
+              "type": "code_example",
+              "filename": "prediksi_selektif.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"prediksi selektif: model menolak butir dengan keyakinan terendah, akurasi pada butir yang dijawab untuk cakupan seratus, delapan puluh, enam puluh, empat puluh, dan dua puluh persen, rata rata sepuluh ulangan\")\nprint(\"cakupan | akurasi pada butir yang dijawab\")\nakur = {c: [] for c in (1.0, 0.8, 0.6, 0.4, 0.2)}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(1000); Xt, yt = buat(5000)\n    p = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    yakin = np.maximum(p, 1 - p)\n    urut = np.argsort(-yakin)\n    for c in akur:\n        k = int(c * len(p)); pick = urut[:k]\n        akur[c].append(np.mean((p[pick] > 0.5) == yt[pick]))\nfor c, v in akur.items():\n    print(c, round(float(np.mean(v)), 3))",
+              "expected_output_note": "prediksi selektif: model menolak butir dengan keyakinan terendah, akurasi pada butir yang dijawab untuk cakupan seratus, delapan puluh, enam puluh, empat puluh, dan dua puluh persen, rata rata sepuluh ulangan\ncakupan | akurasi pada butir yang dijawab\n1.0 0.729\n0.8 0.773\n0.6 0.82\n0.4 0.866\n0.2 0.918",
+              "explanation": "Kode memakai keyakinan sebagai nilai terbesar antara probabilitas dan komplemennya, mengurutkan butir uji menurut keyakinan, dan menghitung akurasi pada butir paling yakin untuk cakupan seratus, delapan puluh, enam puluh, empat puluh, dan dua puluh persen, rata rata sepuluh ulangan."
+            }
+          ],
+          "quick_check": {
+            "question": "Metrik mana yang lebih peka pada kelangkaan kelas?",
+            "options": [
+              "ROC AUC",
+              "Rata rata presisi"
+            ],
+            "answer_index": 1,
+            "explanation": "Rata rata presisi turun dari sekitar nol koma enam ke sekitar nol koma satu sedangkan ROC AUC bergerak sekitar tiga poin.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca prediksi selektif",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca prediksi selektif\n\nPada cakupan penuh akurasi sekitar nol koma tujuh dua sembilan. Pada cakupan delapan puluh persen sekitar nol koma tujuh tujuh tiga, pada enam puluh persen sekitar nol koma delapan dua nol, pada empat puluh persen sekitar nol koma delapan enam enam, dan pada dua puluh persen sekitar nol koma sembilan satu delapan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti prediksi selektif\n\nAkurasi naik hampir lurus saat cakupan turun, sekitar sembilan belas poin dari cakupan penuh ke dua puluh persen. Hubungan ini hanya benar bila keyakinan model berkorelasi dengan kebenaran, yang di sini dijamin oleh model logistik pada data logistik. Pada model yang kalibrasinya buruk atau data yang bergeser, kurva akan lebih datar, dan karena itu kurva ini perlu dicek pada data uji yang mewakili pemakaian."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memilih metrik utama dan metrik pendamping\n\nTetapkan satu metrik utama untuk memilih model, dan beberapa metrik pendamping untuk menjaga agar perbaikan satu hal tidak merusak hal lain. Metrik utama mengikuti keputusan, misalnya biaya total atau presisi pada jumlah butir yang dapat ditinjau. Metrik pendamping dapat berupa kalibrasi, waktu respons, atau hasil per kelompok. Tulis pilihan ini sebelum membandingkan model supaya pilihan metrik tidak disesuaikan dengan hasil."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menetapkan metrik sebelum melihat hasil\n\nMemilih metrik setelah melihat hasil membuka pintu bagi pemilihan yang menguntungkan, seperti pelaporan benih terbaik yang dibahas pada modul pencatatan eksperimen. Catat metrik utama, ambang, dan cara pembagian data pada catatan run sebelum model dibandingkan. Bila alasan kuat muncul untuk mengubahnya, catat perubahan dan alasannya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menghubungkan ke keputusan nyata\n\nPertanyaan yang baik sebelum memilih metrik adalah apa yang dilakukan seseorang dengan keluaran model. Bila keluaran dibaca oleh peninjau yang hanya sanggup memeriksa seratus butir sehari, presisi pada seratus teratas lebih relevan dari AUC seluruh data. Bila keluaran memicu tindakan otomatis, biaya kesalahan menentukan ambang dan kalibrasi menentukan kepercayaan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dan angka adalah rata rata sepuluh sampai dua puluh ulangan. Contoh selang bootstrap memakai enam puluh pengambilan ulang agar cepat, sedangkan praktik umum memakai ribuan. Proporsi positif nyata pada contoh kelas langka adalah satu koma satu, tujuh, dan dua puluh empat persen, bukan angka bulat yang dinamai. Harga kesalahan pada contoh biaya adalah pilihan saya sendiri."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa ambang dipilih pada data validasi dan bukan data uji?",
+            "options": [
+              "Agar biaya pada data uji tidak bias terlalu rendah",
+              "Agar ambang lebih besar"
+            ],
+            "answer_index": 0,
+            "explanation": "Biaya turun dari sekitar delapan ratus dua puluh satu ke sekitar empat ratus enam puluh sembilan per seribu butir uji.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-06-2-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `presisi_recall(tp, fp, fn)` yang mengembalikan pasangan presisi dan recall dibulatkan tiga desimal.",
+          "note": "Bila penyebut nol, nilainya `0.0`.",
+          "filename": "solution.py",
+          "starter_code": "def presisi_recall(tp, fp, fn):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "presisi_recall(8, 2, 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert presisi_recall(8, 2, 2) == (0.8, 0.8)"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "presisi_recall(0, 0, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert presisi_recall(0, 0, 0) == (0.0, 0.0)"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "presisi_recall(5, 0, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert presisi_recall(5, 0, 5) == (1.0, 0.5)"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "presisi_recall(1, 3, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert presisi_recall(1, 3, 0) == (0.25, 1.0)"
+              }
+            ]
+          },
+          "hint": "Presisi adalah `tp / (tp + fp)` dan recall adalah `tp / (tp + fn)`.",
+          "solution": "def presisi_recall(tp, fp, fn):\n    pr = tp / (tp + fp) if tp + fp else 0.0\n    rc = tp / (tp + fn) if tp + fn else 0.0\n    return (round(pr, 3), round(rc, 3))",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-06-2-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `biaya_total(y, pred, c_fn, c_fp)` yang menghitung biaya total, yaitu `c_fn` dikali banyak salah negatif (label satu diprediksi nol) ditambah `c_fp` dikali banyak salah positif (label nol diprediksi satu).",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def biaya_total(y, pred, c_fn, c_fp):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "biaya_total([1, 0, 1, 0], [0, 1, 1, 0], 10, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert biaya_total([1, 0, 1, 0], [0, 1, 1, 0], 10, 1) == 11"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "biaya_total([], [], 10, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert biaya_total([], [], 10, 1) == 0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "biaya_total([1, 1], [1, 1], 10, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert biaya_total([1, 1], [1, 1], 10, 1) == 0"
+              }
+            ]
+          },
+          "hint": "Hitung dua jenis kesalahan secara terpisah.",
+          "solution": "def biaya_total(y, pred, c_fn, c_fp):\n    fn = sum(1 for a, b in zip(y, pred) if a == 1 and b == 0)\n    fp = sum(1 for a, b in zip(y, pred) if a == 0 and b == 1)\n    return c_fn * fn + c_fp * fp",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-06-2-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `cakupan_akurasi(conf, benar, ambang)` yang memilih butir dengan `conf` sama dengan atau di atas `ambang`, lalu mengembalikan pasangan cakupan (porsi butir terpilih dari seluruhnya) dan akurasi (porsi `benar` yang benar di antara butir terpilih), masing masing dibulatkan tiga desimal.",
+          "note": "Bila tidak ada butir sama sekali, kembalikan `(0.0, None)`. Bila tidak ada yang terpilih, akurasinya `None`.",
+          "filename": "solution.py",
+          "starter_code": "def cakupan_akurasi(conf, benar, ambang):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "cakupan_akurasi([0.9, 0.6, 0.7], [True, False...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert cakupan_akurasi([0.9, 0.6, 0.7], [True, False, True], 0.65) == (0.667, 1.0)"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "cakupan_akurasi([], [], 0.5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert cakupan_akurasi([], [], 0.5) == (0.0, None)"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "cakupan_akurasi([0.5], [True], 0.9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert cakupan_akurasi([0.5], [True], 0.9) == (0.0, None)"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "cakupan_akurasi([0.9, 0.8], [True, True], 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert cakupan_akurasi([0.9, 0.8], [True, True], 0) == (1.0, 1.0)"
+              }
+            ]
+          },
+          "hint": "Saring pasangan keyakinan dan kebenaran lebih dulu.",
+          "solution": "def cakupan_akurasi(conf, benar, ambang):\n    pilih = [b for c, b in zip(conf, benar) if c >= ambang]\n    if not conf:\n        return (0.0, None)\n    cak = round(len(pilih) / len(conf), 3)\n    if not pilih:\n        return (cak, None)\n    return (cak, round(sum(1 for b in pilih if b) / len(pilih), 3))",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-06-2-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `ambang_biaya(prob, y, c_fn, c_fp, kandidat)` yang mencoba tiap ambang pada daftar `kandidat` (urut naik), memprediksi positif bila `p > ambang`, dan mengembalikan ambang dengan biaya total terkecil.",
+          "note": "Bila biaya sama, pilih ambang yang lebih kecil. Kembalikan `None` bila `kandidat` kosong.",
+          "filename": "solution.py",
+          "starter_code": "def ambang_biaya(prob, y, c_fn, c_fp, kandidat):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "ambang_biaya([0.9, 0.6, 0.4, 0.1], [1, 1, 0, ...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambang_biaya([0.9, 0.6, 0.4, 0.1], [1, 1, 0, 0], 10, 1, [0.2, 0.5, 0.8]) == 0.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "ambang_biaya([0.3, 0.2], [1, 0], 10, 1, [0.1,...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambang_biaya([0.3, 0.2], [1, 0], 10, 1, [0.1, 0.5]) == 0.1"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "ambang_biaya([0.9], [0], 1, 10, [0.5, 0.95])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambang_biaya([0.9], [0], 1, 10, [0.5, 0.95]) == 0.95"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "ambang_biaya([], [], 1, 1, [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambang_biaya([], [], 1, 1, []) is None"
+              }
+            ]
+          },
+          "hint": "Hitung salah negatif dan salah positif untuk tiap kandidat.",
+          "solution": "def ambang_biaya(prob, y, c_fn, c_fp, kandidat):\n    terbaik = None\n    nilai = None\n    for t in sorted(kandidat):\n        fn = sum(1 for p, a in zip(prob, y) if a == 1 and p <= t)\n        fp = sum(1 for p, a in zip(prob, y) if a == 0 and p > t)\n        b = c_fn * fn + c_fp * fp\n        if nilai is None or b < nilai:\n            nilai = b\n            terbaik = t\n    return terbaik",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Berapa akurasi model yang selalu menebak negatif pada kelas positif sekitar satu persen?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar nol koma sembilan delapan sembilan, sama dengan model contoh",
+              "description": ""
+            },
+            {
+              "label": "Sekitar setengah",
+              "description": ""
+            },
+            {
+              "label": "Nol",
+              "description": ""
+            },
+            {
+              "label": "Satu",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Hampir semua butir negatif.",
+          "explanation": "Rata rata presisi model contoh hanya sekitar nol koma satu nol satu."
+        },
+        {
+          "q": "Metrik mana yang lebih peka pada kelangkaan kelas?",
+          "code": null,
+          "options": [
+            {
+              "label": "Rata rata presisi",
+              "description": ""
+            },
+            {
+              "label": "ROC AUC",
+              "description": ""
+            },
+            {
+              "label": "Akurasi",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat dua kolom.",
+          "explanation": "Rata rata presisi turun dari sekitar nol koma enam ke sekitar nol koma satu sedangkan ROC AUC bergerak sekitar tiga poin."
+        },
+        {
+          "q": "Mengapa ambang dipilih pada data validasi dan bukan data uji?",
+          "code": null,
+          "options": [
+            {
+              "label": "Agar biaya pada data uji tidak bias terlalu rendah",
+              "description": ""
+            },
+            {
+              "label": "Agar ambang lebih besar",
+              "description": ""
+            },
+            {
+              "label": "Agar model berubah",
+              "description": ""
+            },
+            {
+              "label": "Agar data uji hilang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Jaga data uji.",
+          "explanation": "Biaya turun dari sekitar delapan ratus dua puluh satu ke sekitar empat ratus enam puluh sembilan per seribu butir uji."
+        },
+        {
+          "q": "Bagaimana lebar selang bootstrap berubah saat data uji bertambah dua puluh kali lipat?",
+          "code": null,
+          "options": [
+            {
+              "label": "Mengecil kira kira dengan akar ukuran data",
+              "description": ""
+            },
+            {
+              "label": "Tidak berubah",
+              "description": ""
+            },
+            {
+              "label": "Membesar",
+              "description": ""
+            },
+            {
+              "label": "Menjadi nol",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan tiga ukuran.",
+          "explanation": "Dari sekitar nol koma satu lima enam pada seratus butir ke sekitar nol koma nol tiga enam pada dua ribu butir."
+        },
+        {
+          "q": "Apa yang dibeli dengan menolak butir berkeyakinan rendah?",
+          "code": null,
+          "options": [
+            {
+              "label": "Akurasi lebih tinggi pada butir yang dijawab dengan cakupan lebih kecil",
+              "description": ""
+            },
+            {
+              "label": "Cakupan lebih besar",
+              "description": ""
+            },
+            {
+              "label": "AUC lebih tinggi",
+              "description": ""
+            },
+            {
+              "label": "Data lebih banyak",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Cakupan dan akurasi.",
+          "explanation": "Akurasi naik dari sekitar nol koma tujuh dua sembilan ke sekitar nol koma sembilan satu delapan pada cakupan dua puluh persen."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Melaporkan akurasi pada kelas langka. Lebih baik: Bandingkan dengan model yang selalu menebak negatif dan laporkan rata rata presisi.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Melaporkan akurasi pada kelas langka.",
+          "fix": "Bandingkan dengan model yang selalu menebak negatif dan laporkan rata rata presisi."
+        },
+        {
+          "mistake": "Memakai ambang setengah tanpa melihat biaya kesalahan.",
+          "fix": "Pilih ambang pada data validasi dari harga kesalahan yang ditetapkan."
+        },
+        {
+          "mistake": "Melaporkan satu angka metrik tanpa ketidakpastian.",
+          "fix": "Tambahkan selang bootstrap dan ukuran data uji."
+        }
+      ],
+      "summary": [
+        "Pilih metrik yang mencerminkan keputusan, dan waspadai akurasi pada kelas langka.",
+        "Ambang berbasis biaya dipilih pada data validasi.",
+        "Bootstrap memberi selang untuk metrik pada data uji berukuran terbatas.",
+        "Prediksi selektif dinilai dari cakupan dan akurasi bersama."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Memilih metrik dan ambang: ketidakseimbangan kelas, biaya, selang kepercayaan, dan prediksi selektif"
+          },
+          {
+            "type": "text",
+            "source": "Kode memakai sinyal yang sama pada tiga tingkat kelangkaan kelas positif, sekitar satu persen, tujuh persen, dan dua puluh empat persen, dengan menggeser intersep. Regresi logistik dilatih pada tiga puluh ribu butir, lalu dihitung akurasi, ROC AUC, rata rata presisi, dan akurasi model yang selalu menebak negatif pada tiga puluh ribu butir uji, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import accuracy_score, average_precision_score, roc_auc_score\nprint(\"sinyal yang sama pada tiga proporsi positif, sekitar satu persen, tujuh persen, dan dua puluh empat persen, ROC AUC, rata rata presisi, dan akurasi, rata rata sepuluh ulangan\")\nprint(\"proporsi positif | akurasi | ROC AUC | rata rata presisi | akurasi model yang selalu menebak negatif\")\nfor b, nama in ((-5.5, \"sekitar satu persen\"), (-3.4, \"sekitar tujuh persen\"), (-1.6, \"sekitar dua puluh empat persen\")):\n    res = []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(n):\n            X = r.normal(0, 1, (n, 4))\n            z = X @ np.array([1.0, 0.8, 0.6, 0.4]) + b\n            return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n        X, y = buat(30000); Xt, yt = buat(30000)\n        m = LogisticRegression(max_iter=500).fit(X, y)\n        p = m.predict_proba(Xt)[:, 1]\n        res.append((yt.mean(), accuracy_score(yt, p > 0.5), roc_auc_score(yt, p), average_precision_score(yt, p), 1 - yt.mean()))\n    print(nama, *[round(float(v), 3) for v in np.mean(res, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode memberi harga sepuluh untuk salah negatif dan satu untuk salah positif pada data dengan proporsi positif sekitar sepuluh persen. Ambang setengah dibandingkan dengan ambang terbaik yang dipilih pada lima ribu butir validasi. Dilaporkan biaya per seribu butir uji, rata rata dua puluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"ambang berbasis biaya: salah negatif berharga sepuluh dan salah positif berharga satu, ambang dipilih pada data validasi lawan ambang setengah, biaya rata rata per seribu butir uji, rata rata dua puluh ulangan, proporsi positif sekitar sepuluh persen\")\nprint(\"cara memilih ambang | ambang rata rata | biaya per seribu butir uji\")\nres = {\"ambang setengah\": ([], []), \"ambang terbaik pada validasi\": ([], [])}\ngrid = np.arange(0.02, 0.98, 0.02)\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4]) - 3.0\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(5000); Xv, yv = buat(5000); Xt, yt = buat(20000)\n    m = LogisticRegression(max_iter=500).fit(X, y)\n    pv = m.predict_proba(Xv)[:, 1]; pt = m.predict_proba(Xt)[:, 1]\n    def biaya(p, yy, t):\n        pr = p > t\n        return (10 * np.sum((~pr) & (yy == 1)) + np.sum(pr & (yy == 0))) / len(yy) * 1000\n    tb = grid[int(np.argmin([biaya(pv, yv, t) for t in grid]))]\n    for nama, t in ((\"ambang setengah\", 0.5), (\"ambang terbaik pada validasi\", tb)):\n        res[nama][0].append(t); res[nama][1].append(biaya(pt, yt, t))\nfor nama, (a, b) in res.items():\n    print(nama, round(float(np.mean(a)), 3), round(float(np.mean(b)), 1))"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik pada seribu butir lalu menghitung selang bootstrap sembilan puluh lima persen untuk AUC pada data uji berukuran seratus, lima ratus, dan dua ribu, dengan enam puluh pengambilan ulang. AUC sebenarnya diperkirakan dari empat puluh ribu butir. Dua puluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"selang kepercayaan bootstrap untuk AUC uji pada tiga ukuran data uji, lebar rata rata selang sembilan puluh lima persen dan seberapa sering selang memuat AUC sebenarnya, dua puluh ulangan, enam puluh bootstrap\")\nprint(\"ukuran data uji | lebar rata rata selang | cakupan selang | simpangan baku AUC uji antar ulangan\")\nr0 = np.random.default_rng(99)\ndef buat(r, n):\n    X = r.normal(0, 1, (n, 4))\n    z = X @ np.array([1.0, 0.8, 0.6, 0.4])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nres = {100: [], 500: [], 2000: []}\nfor s in range(20):\n    r = np.random.default_rng(s)\n    X, y = buat(r, 1000)\n    m = LogisticRegression(max_iter=500).fit(X, y)\n    Xb, yb = buat(r, 40000)\n    benar = roc_auc_score(yb, m.predict_proba(Xb)[:, 1])\n    for n in res:\n        Xt, yt = buat(r, n)\n        p = m.predict_proba(Xt)[:, 1]\n        a = roc_auc_score(yt, p)\n        bs = []\n        for _ in range(60):\n            i = r.integers(0, n, n)\n            if yt[i].min() == yt[i].max():\n                continue\n            bs.append(roc_auc_score(yt[i], p[i]))\n        lo, hi = np.percentile(bs, [2.5, 97.5])\n        res[n].append((hi - lo, lo <= benar <= hi, a))\nfor n, v in res.items():\n    v = np.array(v, dtype=float)\n    print(n, round(float(v[:, 0].mean()), 3), round(float(v[:, 1].mean()), 3), round(float(v[:, 2].std()), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode memakai keyakinan sebagai nilai terbesar antara probabilitas dan komplemennya, mengurutkan butir uji menurut keyakinan, dan menghitung akurasi pada butir paling yakin untuk cakupan seratus, delapan puluh, enam puluh, empat puluh, dan dua puluh persen, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"prediksi selektif: model menolak butir dengan keyakinan terendah, akurasi pada butir yang dijawab untuk cakupan seratus, delapan puluh, enam puluh, empat puluh, dan dua puluh persen, rata rata sepuluh ulangan\")\nprint(\"cakupan | akurasi pada butir yang dijawab\")\nakur = {c: [] for c in (1.0, 0.8, 0.6, 0.4, 0.2)}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(1000); Xt, yt = buat(5000)\n    p = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    yakin = np.maximum(p, 1 - p)\n    urut = np.argsort(-yakin)\n    for c in akur:\n        k = int(c * len(p)); pick = urut[:k]\n        akur[c].append(np.mean((p[pick] > 0.5) == yt[pick]))\nfor c, v in akur.items():\n    print(c, round(float(np.mean(v)), 3))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H5-06-3",
+      "title": "Evaluasi yang jujur: pembagian menurut waktu, perturbasi, perbedaan antar metrik, dan duplikat",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Membandingkan validasi silang acak dengan pembagian menurut waktu",
+        "Mengukur ketahanan model dengan uji perturbasi",
+        "Mengenali bahwa dua metrik offline dapat memilih model berbeda",
+        "Mendeteksi dan membuang duplikat antara data latih dan uji"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Evaluasi yang terlalu optimistis",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Evaluasi yang terlalu optimistis\n\nEvaluasi offline paling sering gagal bukan karena metrik salah, tetapi karena data ujinya tidak mewakili keadaan saat model dipakai. Data uji yang bocor dari masa depan, yang terlalu bersih, atau yang berisi salinan data latih memberi angka bagus yang tidak bertahan di produksi. Pelajaran ini membahas empat cara untuk memeriksanya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pembagian menurut waktu\n\nBila data dikumpulkan berurutan waktu dan hubungan fitur dengan label bergeser perlahan, validasi silang acak mencampur masa depan ke dalam data latih. Model dilatih dengan informasi dari bulan yang sama dengan butir ujinya, sesuatu yang tidak pernah terjadi di produksi. Pembagian menurut waktu melatih pada masa lalu dan menguji pada masa depan, sehingga menirukan penggunaan nyata."
+            },
+            {
+              "type": "code_example",
+              "filename": "pembagian_waktu.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.model_selection import StratifiedKFold\nprint(\"data berurutan waktu dengan hubungan yang bergeser perlahan selama dua belas bulan, validasi silang acak lawan melatih bulan satu sampai delapan dan menguji bulan sembilan sampai dua belas, rata rata enam ulangan\")\nprint(\"model | AUC validasi silang acak | AUC uji masa depan\")\nres = {\"regresi logistik\": ([], []), \"boosting\": ([], [])}\nfor s in range(6):\n    r = np.random.default_rng(s)\n    Xs, ys, ts = [], [], []\n    for t in range(12):\n        X = r.normal(0, 1, (300, 4))\n        w = np.array([1.0, 0.8, 0.0, 0.0]) + t * np.array([-0.08, -0.05, 0.1, 0.09])\n        Xs.append(X); ys.append((r.random(300) < 1 / (1 + np.exp(-(X @ w)))).astype(int)); ts.append(np.full(300, t))\n    X, y, t = np.vstack(Xs), np.concatenate(ys), np.concatenate(ts)\n    for nama, mk in ((\"regresi logistik\", lambda: LogisticRegression(max_iter=500)), (\"boosting\", lambda: GradientBoostingClassifier(n_estimators=40, random_state=0))):\n        a = []\n        for tr, te in StratifiedKFold(5, shuffle=True, random_state=s).split(X, y):\n            a.append(roc_auc_score(y[te], mk().fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]))\n        res[nama][0].append(np.mean(a))\n        m = mk().fit(X[t < 8], y[t < 8])\n        res[nama][1].append(roc_auc_score(y[t >= 8], m.predict_proba(X[t >= 8])[:, 1]))\nfor nama, (a, b) in res.items():\n    print(nama, round(float(np.mean(a)), 3), round(float(np.mean(b)), 3))",
+              "expected_output_note": "data berurutan waktu dengan hubungan yang bergeser perlahan selama dua belas bulan, validasi silang acak lawan melatih bulan satu sampai delapan dan menguji bulan sembilan sampai dua belas, rata rata enam ulangan\nmodel | AUC validasi silang acak | AUC uji masa depan\nregresi logistik 0.736 0.691\nboosting 0.721 0.67",
+              "explanation": "Kode membuat data dua belas bulan dengan koefisien yang bergeser perlahan. Dibandingkan AUC validasi silang acak lima lipatan dengan AUC melatih pada bulan satu sampai delapan dan menguji pada bulan sembilan sampai dua belas, untuk regresi logistik dan boosting. Rata rata enam ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pembagian waktu\n\nRegresi logistik memberi AUC sekitar nol koma tujuh tiga enam pada validasi silang acak dan sekitar nol koma enam sembilan satu pada pembagian waktu. Boosting memberi sekitar nol koma tujuh dua satu dan nol koma enam tujuh nol. Penurunannya sekitar empat sampai lima poin untuk kedua model."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti pembagian waktu\n\nValidasi silang acak melebih lebihkan kualitas karena sebagian data latih berasal dari periode yang sama dengan data uji. Pada simulasi ini perbedaannya sekitar empat sampai lima poin AUC, dan besarnya bergantung pada kecepatan pergeseran yang saya pilih. Untuk data berurutan waktu, pembagian menurut waktu menjadi pilihan awal, dan ulangi dengan beberapa titik potong bila datanya cukup."
+            },
+            {
+              "type": "text",
+              "markdown": "## Uji perturbasi\n\nMasukan di produksi selalu lebih berantakan daripada data uji: ada derau sensor, salah ketik, perbedaan kualitas gambar. Uji perturbasi menambahkan gangguan dengan kekuatan bertingkat pada data uji dan melihat seberapa cepat metrik turun. Model yang tahan turun pelan, dan perbandingannya dilakukan antar model pada gangguan yang sama."
+            },
+            {
+              "type": "code_example",
+              "filename": "uji_perturbasi.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"uji perturbasi: derau Gaussian ditambahkan pada semua fitur uji dengan simpangan baku nol, nol koma lima, satu, dan dua, regresi logistik, hutan acak, dan hutan acak yang dilatih dengan derau tambahan, rata rata sepuluh ulangan\")\nprint(\"model | AUC pada derau nol | nol koma lima | satu | dua\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 6))\n        z = X[:, :3] @ np.array([1.0, 0.8, 0.6]) + 0.6 * np.sin(2 * X[:, 3])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(500); Xt, yt = buat(3000)\n    Xa = np.vstack([X, X + r.normal(0, 1, X.shape)]); ya = np.concatenate([y, y])\n    ms = {\"regresi logistik\": LogisticRegression(max_iter=500).fit(X, y), \"hutan acak\": RandomForestClassifier(40, min_samples_leaf=3, random_state=0, n_jobs=1).fit(X, y), \"hutan acak dengan derau latih\": RandomForestClassifier(40, min_samples_leaf=3, random_state=0, n_jobs=1).fit(Xa, ya)}\n    for sd in (0.0, 0.5, 1.0, 2.0):\n        Xn = Xt + r.normal(0, 1, Xt.shape) * sd\n        for nama, m in ms.items():\n            res.setdefault(nama, {}).setdefault(sd, []).append(roc_auc_score(yt, m.predict_proba(Xn)[:, 1]))\nfor nama, d in res.items():\n    print(nama, *[round(float(np.mean(v)), 3) for v in d.values()])",
+              "expected_output_note": "uji perturbasi: derau Gaussian ditambahkan pada semua fitur uji dengan simpangan baku nol, nol koma lima, satu, dan dua, regresi logistik, hutan acak, dan hutan acak yang dilatih dengan derau tambahan, rata rata sepuluh ulangan\nmodel | AUC pada derau nol | nol koma lima | satu | dua\nregresi logistik 0.79 0.757 0.701 0.625\nhutan acak 0.758 0.728 0.672 0.602\nhutan acak dengan derau latih 0.746 0.719 0.664 0.595",
+              "explanation": "Kode menambah derau Gaussian dengan simpangan baku nol, nol koma lima, satu, dan dua pada semua fitur data uji, lalu menghitung AUC regresi logistik, hutan acak, dan hutan acak yang dilatih ditambah salinan data berderau. Rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca uji perturbasi\n\nRegresi logistik memberi AUC sekitar nol koma tujuh sembilan, nol koma tujuh lima tujuh, nol koma tujuh nol satu, dan nol koma enam dua lima untuk empat tingkat derau. Hutan acak memberi sekitar nol koma tujuh lima delapan, nol koma tujuh dua delapan, nol koma enam tujuh dua, dan nol koma enam nol dua. Hutan acak yang dilatih dengan derau memberi sekitar nol koma tujuh empat enam, nol koma tujuh satu sembilan, nol koma enam enam empat, dan nol koma lima sembilan lima."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa validasi silang acak terlalu optimistis pada data yang bergeser menurut waktu?",
+            "options": [
+              "Data latih memuat periode yang sama dengan butir uji",
+              "Fold terlalu sedikit"
+            ],
+            "answer_index": 0,
+            "explanation": "AUC regresi logistik sekitar nol koma tujuh tiga enam pada validasi silang acak dan sekitar nol koma enam sembilan satu pada pembagian waktu.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Arti uji perturbasi",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Arti uji perturbasi\n\nKetiga model turun dengan kecepatan hampir sama: pada derau satu kehilangannya sekitar delapan sampai sembilan poin. Menambah derau pada data latih tidak membuat hutan acak lebih tahan di sini, dan malah menurunkan AUC pada semua tingkat sekitar satu poin. Hasil ini tidak berlaku umum dan bergantung pada jenis derau serta jumlah data, tetapi menunjukkan bahwa kebiasaan seperti augmentasi perlu diuji dan bukan diasumsikan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Metrik offline dapat berbeda pendapat\n\nDua metrik offline yang sama sama masuk akal dapat memilih model yang berbeda. AUC menilai urutan seluruh data, sedangkan presisi pada peringkat atas hanya menilai ujung atas. Bila keputusan hanya melihat ujung atas, metrik kedua lebih sesuai walau AUC lebih populer."
+            },
+            {
+              "type": "code_example",
+              "filename": "metrik_berbeda.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"metrik offline yang berbeda dapat memilih model berbeda pada satu dataset: AUC lawan presisi pada seratus skor teratas, regresi logistik lawan boosting, dua puluh dataset simulasi dengan relung kecil berisiko tinggi, enam ratus butir latih dan empat ribu butir uji\")\na1, a2, p1, p2, beda = [], [], [], [], 0\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 5))\n        z = X[:, :2] @ np.array([1.0, 0.8]) + 7.0 * ((X[:, 2] > 1.3) & (X[:, 3] > 0.8)) - 2.0\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(600); Xt, yt = buat(4000)\n    pa = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    pb = GradientBoostingClassifier(n_estimators=60, max_depth=3, random_state=0).fit(X, y).predict_proba(Xt)[:, 1]\n    pk = lambda p: yt[np.argsort(-p)[:100]].mean()\n    a1.append(roc_auc_score(yt, pa)); a2.append(roc_auc_score(yt, pb)); p1.append(pk(pa)); p2.append(pk(pb))\n    beda += int((a1[-1] > a2[-1]) != (p1[-1] > p2[-1]))\nprint(\"AUC regresi logistik\", round(float(np.mean(a1)), 3), \"AUC boosting\", round(float(np.mean(a2)), 3))\nprint(\"presisi seratus teratas regresi logistik\", round(float(np.mean(p1)), 3), \"boosting\", round(float(np.mean(p2)), 3))\nprint(\"dataset dengan pemenang berbeda menurut dua metrik\", beda, \"dari dua puluh\")",
+              "expected_output_note": "metrik offline yang berbeda dapat memilih model berbeda pada satu dataset: AUC lawan presisi pada seratus skor teratas, regresi logistik lawan boosting, dua puluh dataset simulasi dengan relung kecil berisiko tinggi, enam ratus butir latih dan empat ribu butir uji\nAUC regresi logistik 0.771 AUC boosting 0.761\npresisi seratus teratas regresi logistik 0.706 boosting 0.669\ndataset dengan pemenang berbeda menurut dua metrik 6 dari dua puluh",
+              "explanation": "Kode membandingkan regresi logistik dan boosting pada dua puluh dataset simulasi yang berisi relung kecil berisiko tinggi, enam ratus butir latih dan empat ribu butir uji. Dihitung AUC dan presisi pada seratus skor teratas, dan dihitung berapa dataset yang pemenangnya berbeda menurut kedua metrik."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca metrik berbeda\n\nAUC regresi logistik sekitar nol koma tujuh tujuh satu dan boosting sekitar nol koma tujuh enam satu. Presisi pada seratus teratas sekitar nol koma tujuh nol enam untuk regresi logistik dan nol koma enam enam sembilan untuk boosting. Pada enam dari dua puluh dataset pemenang menurut AUC berbeda dari pemenang menurut presisi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti metrik berbeda\n\nRata rata keduanya memilih regresi logistik, tetapi pada tiga dari sepuluh dataset pemenangnya berbalik menurut metrik yang dipakai. Jadi keputusan memilih model dapat bergantung pada metrik pada sebagian dataset tunggal, bukan hanya pada kasus langka. Penyebabnya ada pada relung kecil yang tidak terlihat oleh AUC global, dan tidak diuji lebih jauh di sini. Karena itu metrik utama harus ditetapkan lebih dulu, seperti dibahas pada pelajaran sebelumnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Duplikat\n\nData nyata sering berisi duplikat: baris yang sama muncul dua kali, foto yang sama diunggah ulang, pengguna yang sama masuk dalam beberapa kelompok. Bila salinan butir latih masuk ke data uji, model yang menghafal tinggal mengingat jawabannya, dan metrik uji melonjak tanpa ada kemampuan baru."
+            },
+            {
+              "type": "code_example",
+              "filename": "duplikat_uji.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"kebocoran lewat duplikat: sebagian butir uji adalah salinan persis butir latih, hutan acak yang menghafal, AUC pada uji dengan duplikat lawan uji tanpa duplikat, rata rata sepuluh ulangan\")\nprint(\"porsi duplikat pada uji | AUC dengan duplikat | AUC tanpa duplikat\")\nfor f in (0.0, 0.2, 0.4):\n    a, b = [], []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(n):\n            X = r.normal(0, 1, (n, 5))\n            z = X[:, :2] @ np.array([0.8, 0.6])\n            return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n        X, y = buat(500); Xn, yn = buat(1000)\n        k = int(f * 1000)\n        ix = r.choice(500, k, replace=False)\n        Xt = np.vstack([X[ix], Xn[: 1000 - k]]); yt = np.concatenate([y[ix], yn[: 1000 - k]])\n        m = RandomForestClassifier(60, random_state=0, n_jobs=1).fit(X, y)\n        p = m.predict_proba(Xt)[:, 1]\n        a.append(roc_auc_score(yt, p))\n        b.append(roc_auc_score(yt[k:], p[k:]))\n    print(f, round(float(np.mean(a)), 3), round(float(np.mean(b)), 3))",
+              "expected_output_note": "kebocoran lewat duplikat: sebagian butir uji adalah salinan persis butir latih, hutan acak yang menghafal, AUC pada uji dengan duplikat lawan uji tanpa duplikat, rata rata sepuluh ulangan\nporsi duplikat pada uji | AUC dengan duplikat | AUC tanpa duplikat\n0.0 0.676 0.676\n0.2 0.779 0.678\n0.4 0.861 0.677",
+              "explanation": "Kode melatih hutan acak yang dapat menghafal pada lima ratus butir, lalu menguji pada seribu butir dengan porsi nol, dua puluh, dan empat puluh persen salinan persis dari data latih. AUC dihitung pada seluruh data uji dan pada butir uji tanpa salinan, rata rata sepuluh ulangan."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang ditunjukkan uji perturbasi pada contoh?",
+            "options": [
+              "Hutan acak kebal",
+              "Ketiga model turun dengan kecepatan hampir sama dan derau latih tidak menolong"
+            ],
+            "answer_index": 1,
+            "explanation": "Pada derau satu kehilangan sekitar delapan sampai sembilan poin pada ketiganya.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca duplikat",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca duplikat\n\nTanpa duplikat AUC sekitar nol koma enam tujuh enam. Dengan dua puluh persen salinan AUC naik ke sekitar nol koma tujuh tujuh sembilan, dan dengan empat puluh persen ke sekitar nol koma delapan enam satu. Pada butir tanpa salinan AUC tetap sekitar nol koma enam tujuh delapan dan nol koma enam tujuh tujuh."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti duplikat\n\nKenaikan sekitar sepuluh sampai delapan belas poin AUC itu palsu, karena kemampuan model pada butir baru tidak berubah. Data nyata jarang berisi salinan persis sebanyak ini, tetapi salinan hampir persis, misalnya foto yang sama dengan ukuran berbeda, memberi efek serupa dan lebih sulit dilihat. Periksa irisan antara data latih dan uji sebagai langkah rutin."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menyusun set uji yang mewakili\n\nSet uji yang baik mencerminkan masukan yang akan datang, bukan masukan yang paling mudah dikumpulkan. Ambil sampel dari periode terbaru, dari sumber yang sama dengan produksi, dan simpan kopi yang tidak berubah. Jangan memakai set uji untuk memilih fitur, ambang, atau model berulang kali, karena tiap pemakaian mengikis kejujurannya. Bila perlu banyak pilihan, sisihkan set validasi terpisah untuk itu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca laporan evaluasi\n\nLaporan evaluasi yang layak percaya memuat cara pembagian data, ukuran data uji, metrik utama dan pendamping, selang ketidakpastian, hasil pada gangguan, dan hasil pembanding sederhana. Pembaca yang melihat laporan tanpa unsur ini perlu bertanya apa yang tidak ditunjukkan. Laporan yang jujur juga menyebut apa yang tidak diuji, supaya orang tidak menarik kesimpulan melebihi bukti."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menutup lingkaran dengan produksi\n\nEvaluasi offline hanya perkiraan. Setelah model dirilis, bandingkan metrik offline dengan hasil nyata dan catat selisihnya. Selisih yang besar dan berulang menunjukkan bahwa data uji tidak mewakili, dan perbaikannya ada pada penyusunan data uji, bukan pada model. Modul tentang rilis bertahap membahas cara membandingkan model baru dengan lama pada lalu lintas nyata."
+            },
+            {
+              "type": "text",
+              "markdown": "## Daftar periksa singkat\n\nSebelum memercayai angka evaluasi, tanyakan lima hal: apakah pembagian data meniru pemakaian, apakah ada irisan latih dan uji, apakah ukuran data uji cukup untuk selisih yang diklaim, apakah metrik sesuai keputusan, dan apakah ada pembanding sederhana. Satu jawaban tidak, sudah cukup untuk menunda kesimpulan dan memeriksa lebih lanjut sebelum model dipilih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dan angka adalah rata rata enam sampai sepuluh ulangan, kecuali contoh metrik berbeda yang memakai dua puluh dataset. Pergeseran waktu dibuat dengan perubahan koefisien linear yang saya pilih. Uji perturbasi memakai derau Gaussian yang bebas antar fitur, sedangkan gangguan nyata sering berkorelasi. Dalam contoh duplikat salinannya persis, sedangkan yang nyata sering hampir persis."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa pelajaran dari enam dataset dengan pemenang berbeda?",
+            "options": [
+              "Pilihan metrik dapat mengubah model yang dipilih pada dataset tunggal",
+              "AUC selalu benar"
+            ],
+            "answer_index": 0,
+            "explanation": "Rata rata keduanya memilih regresi logistik tetapi pemenang berbalik pada tiga dari sepuluh dataset.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-06-3-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `potong_waktu(waktu, batas)` yang mengembalikan pasangan dua daftar indeks: indeks butir dengan `waktu` kurang dari `batas` untuk latih, dan indeks butir dengan `waktu` sama dengan atau lebih dari `batas` untuk uji.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def potong_waktu(waktu, batas):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "potong_waktu([1, 2, 3, 4], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert potong_waktu([1, 2, 3, 4], 3) == ([0, 1], [2, 3])"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "potong_waktu([], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert potong_waktu([], 3) == ([], [])"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "potong_waktu([5, 6], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert potong_waktu([5, 6], 3) == ([], [0, 1])"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "potong_waktu([1, 2], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert potong_waktu([1, 2], 3) == ([0, 1], [])"
+              }
+            ]
+          },
+          "hint": "Gunakan `enumerate` dan dua daftar.",
+          "solution": "def potong_waktu(waktu, batas):\n    latih = [i for i, t in enumerate(waktu) if t < batas]\n    uji = [i for i, t in enumerate(waktu) if t >= batas]\n    return (latih, uji)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-06-3-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `degradasi(auc_bersih, auc_derau)` yang mengembalikan penurunan relatif, yaitu `(auc_bersih - auc_derau) / auc_bersih`, dibulatkan tiga desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def degradasi(auc_bersih, auc_derau):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "degradasi(0.8, 0.6)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert degradasi(0.8, 0.6) == 0.25"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "degradasi(0.8, 0.8)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert degradasi(0.8, 0.8) == 0.0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "degradasi(0.5, 0.55)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert degradasi(0.5, 0.55) == -0.1"
+              }
+            ]
+          },
+          "hint": "Bagi selisih dengan nilai bersih.",
+          "solution": "def degradasi(auc_bersih, auc_derau):\n    return round((auc_bersih - auc_derau) / auc_bersih, 3)",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-06-3-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `duplikat_uji(latih, uji)` yang menerima dua daftar baris (tiap baris berupa daftar nilai) dan mengembalikan banyak baris pada `uji` yang juga muncul pada `latih`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def duplikat_uji(latih, uji):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "duplikat_uji([[1, 2], [3, 4]], [[1, 2], [5, 6]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert duplikat_uji([[1, 2], [3, 4]], [[1, 2], [5, 6]]) == 1"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "duplikat_uji([], [[1]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert duplikat_uji([], [[1]]) == 0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "duplikat_uji([[1]], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert duplikat_uji([[1]], []) == 0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "duplikat_uji([[1, 2]], [[1, 2], [1, 2]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert duplikat_uji([[1, 2]], [[1, 2], [1, 2]]) == 2"
+              }
+            ]
+          },
+          "hint": "Ubah tiap baris menjadi tuple agar dapat masuk himpunan.",
+          "solution": "def duplikat_uji(latih, uji):\n    ada = set(tuple(b) for b in latih)\n    return sum(1 for b in uji if tuple(b) in ada)",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-06-3-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `persentil(data, q)` yang mengurutkan `data` dan menghitung persentil ke `q` (dari nol sampai seratus) dengan interpolasi linear: posisi `(n - 1) * q / 100`, lalu campur nilai di kedua sisi.",
+          "note": "Bulatkan empat desimal dan kembalikan `None` bila kosong.",
+          "filename": "solution.py",
+          "starter_code": "def persentil(data, q):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "persentil([1, 2, 3, 4], 50)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert persentil([1, 2, 3, 4], 50) == 2.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "persentil([1, 2, 3, 4, 5], 25)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert persentil([1, 2, 3, 4, 5], 25) == 2.0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "persentil([], 50)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert persentil([], 50) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "persentil([5], 90)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert persentil([5], 90) == 5.0"
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "persentil([3, 1, 2], 100)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert persentil([3, 1, 2], 100) == 3.0"
+              },
+              {
+                "id": 6,
+                "name": "Kasus 6",
+                "label": "persentil([3, 1, 2], 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert persentil([3, 1, 2], 0) == 1.0"
+              }
+            ]
+          },
+          "hint": "Ambil bagian bulat posisi sebagai indeks bawah dan sisanya sebagai bobot.",
+          "solution": "def persentil(data, q):\n    if not data:\n        return None\n    d = sorted(data)\n    pos = (len(d) - 1) * q / 100\n    lo = int(pos)\n    hi = min(lo + 1, len(d) - 1)\n    return round(d[lo] + (d[hi] - d[lo]) * (pos - lo), 4)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Mengapa validasi silang acak terlalu optimistis pada data yang bergeser menurut waktu?",
+          "code": null,
+          "options": [
+            {
+              "label": "Data latih memuat periode yang sama dengan butir uji",
+              "description": ""
+            },
+            {
+              "label": "Fold terlalu sedikit",
+              "description": ""
+            },
+            {
+              "label": "Metrik salah",
+              "description": ""
+            },
+            {
+              "label": "Model terlalu kecil",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Masa depan masuk data latih.",
+          "explanation": "AUC regresi logistik sekitar nol koma tujuh tiga enam pada validasi silang acak dan sekitar nol koma enam sembilan satu pada pembagian waktu."
+        },
+        {
+          "q": "Apa yang ditunjukkan uji perturbasi pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Ketiga model turun dengan kecepatan hampir sama dan derau latih tidak menolong",
+              "description": ""
+            },
+            {
+              "label": "Hutan acak kebal",
+              "description": ""
+            },
+            {
+              "label": "Regresi logistik tidak turun",
+              "description": ""
+            },
+            {
+              "label": "Derau menaikkan AUC",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan tiga baris.",
+          "explanation": "Pada derau satu kehilangan sekitar delapan sampai sembilan poin pada ketiganya."
+        },
+        {
+          "q": "Apa pelajaran dari enam dataset dengan pemenang berbeda?",
+          "code": null,
+          "options": [
+            {
+              "label": "Pilihan metrik dapat mengubah model yang dipilih pada dataset tunggal",
+              "description": ""
+            },
+            {
+              "label": "AUC selalu benar",
+              "description": ""
+            },
+            {
+              "label": "Presisi selalu benar",
+              "description": ""
+            },
+            {
+              "label": "Boosting selalu kalah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Satu dataset, dua metrik.",
+          "explanation": "Rata rata keduanya memilih regresi logistik tetapi pemenang berbalik pada tiga dari sepuluh dataset."
+        },
+        {
+          "q": "Mengapa kenaikan AUC akibat duplikat dianggap palsu?",
+          "code": null,
+          "options": [
+            {
+              "label": "AUC pada butir tanpa salinan tidak berubah",
+              "description": ""
+            },
+            {
+              "label": "AUC memang naik pada butir baru",
+              "description": ""
+            },
+            {
+              "label": "Duplikat menambah data latih",
+              "description": ""
+            },
+            {
+              "label": "Duplikat mengubah label",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Pisahkan butir tanpa salinan.",
+          "explanation": "AUC pada butir tanpa salinan tetap sekitar nol koma enam tujuh delapan."
+        },
+        {
+          "q": "Apa langkah rutin untuk mencegah kebocoran duplikat?",
+          "code": null,
+          "options": [
+            {
+              "label": "Hitung irisan data latih dan uji sebelum evaluasi",
+              "description": ""
+            },
+            {
+              "label": "Tambah pohon",
+              "description": ""
+            },
+            {
+              "label": "Naikkan ambang",
+              "description": ""
+            },
+            {
+              "label": "Kurangi fitur",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Irisan.",
+          "explanation": "Salinan hampir persis lebih sulit dilihat daripada salinan persis."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Memakai validasi silang acak pada data berurutan waktu. Lebih baik: Bagi menurut waktu, latih pada masa lalu dan uji pada masa depan.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Memakai validasi silang acak pada data berurutan waktu.",
+          "fix": "Bagi menurut waktu, latih pada masa lalu dan uji pada masa depan."
+        },
+        {
+          "mistake": "Menganggap model tahan tanpa menguji gangguan.",
+          "fix": "Tambah gangguan bertingkat pada data uji dan bandingkan kecepatan turunnya."
+        },
+        {
+          "mistake": "Tidak memeriksa irisan antara data latih dan uji.",
+          "fix": "Hitung duplikat dan salinan hampir persis sebelum evaluasi."
+        }
+      ],
+      "summary": [
+        "Pada data berurutan waktu, bagi menurut waktu bukan secara acak.",
+        "Uji perturbasi membandingkan kecepatan turunnya metrik antar model.",
+        "Metrik offline berbeda dapat memilih model berbeda, tetapkan metrik utama dulu.",
+        "Buang duplikat dan periksa irisan data latih dan uji."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Evaluasi yang jujur: pembagian menurut waktu, perturbasi, perbedaan antar metrik, dan duplikat"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat data dua belas bulan dengan koefisien yang bergeser perlahan. Dibandingkan AUC validasi silang acak lima lipatan dengan AUC melatih pada bulan satu sampai delapan dan menguji pada bulan sembilan sampai dua belas, untuk regresi logistik dan boosting. Rata rata enam ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.model_selection import StratifiedKFold\nprint(\"data berurutan waktu dengan hubungan yang bergeser perlahan selama dua belas bulan, validasi silang acak lawan melatih bulan satu sampai delapan dan menguji bulan sembilan sampai dua belas, rata rata enam ulangan\")\nprint(\"model | AUC validasi silang acak | AUC uji masa depan\")\nres = {\"regresi logistik\": ([], []), \"boosting\": ([], [])}\nfor s in range(6):\n    r = np.random.default_rng(s)\n    Xs, ys, ts = [], [], []\n    for t in range(12):\n        X = r.normal(0, 1, (300, 4))\n        w = np.array([1.0, 0.8, 0.0, 0.0]) + t * np.array([-0.08, -0.05, 0.1, 0.09])\n        Xs.append(X); ys.append((r.random(300) < 1 / (1 + np.exp(-(X @ w)))).astype(int)); ts.append(np.full(300, t))\n    X, y, t = np.vstack(Xs), np.concatenate(ys), np.concatenate(ts)\n    for nama, mk in ((\"regresi logistik\", lambda: LogisticRegression(max_iter=500)), (\"boosting\", lambda: GradientBoostingClassifier(n_estimators=40, random_state=0))):\n        a = []\n        for tr, te in StratifiedKFold(5, shuffle=True, random_state=s).split(X, y):\n            a.append(roc_auc_score(y[te], mk().fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]))\n        res[nama][0].append(np.mean(a))\n        m = mk().fit(X[t < 8], y[t < 8])\n        res[nama][1].append(roc_auc_score(y[t >= 8], m.predict_proba(X[t >= 8])[:, 1]))\nfor nama, (a, b) in res.items():\n    print(nama, round(float(np.mean(a)), 3), round(float(np.mean(b)), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode menambah derau Gaussian dengan simpangan baku nol, nol koma lima, satu, dan dua pada semua fitur data uji, lalu menghitung AUC regresi logistik, hutan acak, dan hutan acak yang dilatih ditambah salinan data berderau. Rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"uji perturbasi: derau Gaussian ditambahkan pada semua fitur uji dengan simpangan baku nol, nol koma lima, satu, dan dua, regresi logistik, hutan acak, dan hutan acak yang dilatih dengan derau tambahan, rata rata sepuluh ulangan\")\nprint(\"model | AUC pada derau nol | nol koma lima | satu | dua\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 6))\n        z = X[:, :3] @ np.array([1.0, 0.8, 0.6]) + 0.6 * np.sin(2 * X[:, 3])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(500); Xt, yt = buat(3000)\n    Xa = np.vstack([X, X + r.normal(0, 1, X.shape)]); ya = np.concatenate([y, y])\n    ms = {\"regresi logistik\": LogisticRegression(max_iter=500).fit(X, y), \"hutan acak\": RandomForestClassifier(40, min_samples_leaf=3, random_state=0, n_jobs=1).fit(X, y), \"hutan acak dengan derau latih\": RandomForestClassifier(40, min_samples_leaf=3, random_state=0, n_jobs=1).fit(Xa, ya)}\n    for sd in (0.0, 0.5, 1.0, 2.0):\n        Xn = Xt + r.normal(0, 1, Xt.shape) * sd\n        for nama, m in ms.items():\n            res.setdefault(nama, {}).setdefault(sd, []).append(roc_auc_score(yt, m.predict_proba(Xn)[:, 1]))\nfor nama, d in res.items():\n    print(nama, *[round(float(np.mean(v)), 3) for v in d.values()])"
+          },
+          {
+            "type": "text",
+            "source": "Kode membandingkan regresi logistik dan boosting pada dua puluh dataset simulasi yang berisi relung kecil berisiko tinggi, enam ratus butir latih dan empat ribu butir uji. Dihitung AUC dan presisi pada seratus skor teratas, dan dihitung berapa dataset yang pemenangnya berbeda menurut kedua metrik."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"metrik offline yang berbeda dapat memilih model berbeda pada satu dataset: AUC lawan presisi pada seratus skor teratas, regresi logistik lawan boosting, dua puluh dataset simulasi dengan relung kecil berisiko tinggi, enam ratus butir latih dan empat ribu butir uji\")\na1, a2, p1, p2, beda = [], [], [], [], 0\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 5))\n        z = X[:, :2] @ np.array([1.0, 0.8]) + 7.0 * ((X[:, 2] > 1.3) & (X[:, 3] > 0.8)) - 2.0\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(600); Xt, yt = buat(4000)\n    pa = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    pb = GradientBoostingClassifier(n_estimators=60, max_depth=3, random_state=0).fit(X, y).predict_proba(Xt)[:, 1]\n    pk = lambda p: yt[np.argsort(-p)[:100]].mean()\n    a1.append(roc_auc_score(yt, pa)); a2.append(roc_auc_score(yt, pb)); p1.append(pk(pa)); p2.append(pk(pb))\n    beda += int((a1[-1] > a2[-1]) != (p1[-1] > p2[-1]))\nprint(\"AUC regresi logistik\", round(float(np.mean(a1)), 3), \"AUC boosting\", round(float(np.mean(a2)), 3))\nprint(\"presisi seratus teratas regresi logistik\", round(float(np.mean(p1)), 3), \"boosting\", round(float(np.mean(p2)), 3))\nprint(\"dataset dengan pemenang berbeda menurut dua metrik\", beda, \"dari dua puluh\")"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih hutan acak yang dapat menghafal pada lima ratus butir, lalu menguji pada seribu butir dengan porsi nol, dua puluh, dan empat puluh persen salinan persis dari data latih. AUC dihitung pada seluruh data uji dan pada butir uji tanpa salinan, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"kebocoran lewat duplikat: sebagian butir uji adalah salinan persis butir latih, hutan acak yang menghafal, AUC pada uji dengan duplikat lawan uji tanpa duplikat, rata rata sepuluh ulangan\")\nprint(\"porsi duplikat pada uji | AUC dengan duplikat | AUC tanpa duplikat\")\nfor f in (0.0, 0.2, 0.4):\n    a, b = [], []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(n):\n            X = r.normal(0, 1, (n, 5))\n            z = X[:, :2] @ np.array([0.8, 0.6])\n            return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n        X, y = buat(500); Xn, yn = buat(1000)\n        k = int(f * 1000)\n        ix = r.choice(500, k, replace=False)\n        Xt = np.vstack([X[ix], Xn[: 1000 - k]]); yt = np.concatenate([y[ix], yn[: 1000 - k]])\n        m = RandomForestClassifier(60, random_state=0, n_jobs=1).fit(X, y)\n        p = m.predict_proba(Xt)[:, 1]\n        a.append(roc_auc_score(yt, p))\n        b.append(roc_auc_score(yt[k:], p[k:]))\n    print(f, round(float(np.mean(a)), 3), round(float(np.mean(b)), 3))"
+          }
+        ]
+      }
+    }
+  ],
+  "video": {
+    "needed": false,
+    "kind": "none",
+    "reason": "Isi modul berupa konsep dan kode yang cukup jelas dalam teks.",
+    "brief": []
+  },
+  "references": [
+    {
+      "book": "Designing Machine Learning Systems (Chip Huyen)",
+      "chapters": "bab 5"
+    }
+  ]
+}

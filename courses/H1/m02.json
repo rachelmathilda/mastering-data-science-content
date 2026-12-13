@@ -1,0 +1,1735 @@
+{
+  "schema_version": 2,
+  "course_id": "H1",
+  "module_no": 2,
+  "title": "ML riset vs produksi",
+  "estimated_minutes": 105,
+  "learning_outcomes": [
+    "Menjelaskan perbedaan tujuan, data, dan komputasi antara riset dan produksi dengan angka",
+    "Mengukur dampak pergeseran data, keterlambatan fitur, dan keterlambatan label",
+    "Menilai keadilan, penjelasan, dan kesiapan produksi dengan ukuran sederhana"
+  ],
+  "lesson_count": 3,
+  "exercise_count": 12,
+  "practice_preview": {
+    "lesson_id": "H1-02-1",
+    "exercise_id": "H1-02-1-ex4",
+    "level_label": "Tantangan",
+    "code_preview": "def peringkat(skor):\n    ..."
+  },
+  "lessons": [
+    {
+      "lesson_id": "H1-02-1",
+      "title": "Tujuan yang berbeda: kinerja riset, kebutuhan produksi, dan pemangku kepentingan",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menjelaskan bagaimana tujuan riset dan tujuan produksi memberi jawaban berbeda untuk model yang sama",
+        "Menghitung utilitas model dengan memasukkan biaya komputasi pada saat melayani",
+        "Menunjukkan bahwa pemangku kepentingan berbeda memilih ambang berbeda dari model yang sama",
+        "Mengenali bias pemilihan pada benchmark dan perbedaan peringkat menurut metrik luring dan metrik biaya"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Dua dunia dengan tujuan berbeda",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Dua dunia dengan tujuan berbeda\n\nMachine learning riset dan machine learning produksi memakai alat yang sama tetapi dinilai dengan cara berbeda. Riset menanyakan apakah sebuah metode mencapai angka terbaik pada benchmark yang disepakati. Produksi menanyakan apakah sistem memberi nilai bagi pengguna dan perusahaan dalam batas biaya, waktu, dan risiko. Pelajaran ini membandingkan keduanya dengan angka pada layanan tiket yang sama dengan modul sebelumnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Siapa yang dilayani\n\nPada riset, pemangku kepentingan utama adalah komunitas yang membaca makalah, dan tujuan bersama biasanya satu metrik. Pada produksi ada banyak pihak dengan tujuan yang bisa bertabrakan: tim produk ingin lebih banyak tiket mendesak tertangkap, tim operasi ingin antrean tidak penuh, tim keuangan ingin biaya terkendali, dan pelanggan ingin dijawab cepat. Model yang baik bagi satu pihak bisa buruk bagi pihak lain."
+            },
+            {
+              "type": "code_example",
+              "filename": "utilitas_model.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000)\nXte, yte = buat_tiket(2, 8000)\nmodel = [\n    (\"regresi logistik\", LogisticRegression(max_iter=1000), 3),\n    (\"pohon kedalaman tiga\", DecisionTreeClassifier(max_depth=3, random_state=0), 3),\n    (\"boosting dua puluh pohon\", GradientBoostingClassifier(n_estimators=20, random_state=0), 20 * 3),\n    (\"boosting seratus pohon\", GradientBoostingClassifier(n_estimators=100, random_state=0), 100 * 3),\n    (\"boosting lima ratus pohon kedalaman lima\", GradientBoostingClassifier(n_estimators=500, max_depth=5, random_state=0), 500 * 5),\n]\nnilai_poin, biaya_op = 40000.0, 25.0\nprint(\"anggaran operasi per prediksi sebagai pengganti latensi, nilai per poin akurasi\", nilai_poin, \"biaya per operasi\", biaya_op)\nfor nama, m, ops in model:\n    m.fit(Xtr, ytr)\n    acc = float((m.predict(Xte) == yte).mean())\n    print(nama, \"akurasi\", round(acc, 4), \"operasi\", ops, \"utilitas\", round(acc * 100 * nilai_poin - ops * biaya_op))",
+              "expected_output_note": "anggaran operasi per prediksi sebagai pengganti latensi, nilai per poin akurasi 40000.0 biaya per operasi 25.0\nregresi logistik akurasi 0.74 operasi 3 utilitas 2959925\npohon kedalaman tiga akurasi 0.724 operasi 3 utilitas 2895925\nboosting dua puluh pohon akurasi 0.7569 operasi 60 utilitas 3026000\nboosting seratus pohon akurasi 0.7574 operasi 300 utilitas 3022000\nboosting lima ratus pohon kedalaman lima akurasi 0.7396 operasi 2500 utilitas 2896000",
+              "explanation": "Kode melatih lima model pada data tiket yang sama, menghitung akurasi uji dan jumlah operasi per prediksi sebagai pengganti latensi, lalu menghitung utilitas sebagai nilai akurasi dikurangi biaya operasi dengan angka yang saya asumsikan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca utilitas\n\nModel terbaik menurut akurasi saja adalah boosting seratus pohon dengan akurasi sekitar nol koma tujuh lima tujuh empat. Boosting dua puluh pohon mencapai sekitar nol koma tujuh lima enam sembilan dengan operasi hanya seperlima, dan menang tipis pada utilitas, sekitar tiga juta dua puluh enam ribu lawan tiga juta dua puluh dua ribu. Boosting lima ratus pohon yang lebih dalam justru turun ke sekitar nol koma tujuh tiga sembilan enam dan paling mahal."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pelajaran utilitas\n\nSelisih utilitas antara model terbaik dan model terbaik kedua hanya sekitar empat ribu rupiah dalam angka yang saya pilih, sehingga peringkatnya mudah berbalik bila biaya per operasi atau nilai per poin diubah. Yang jelas adalah model terbesar tidak otomatis terbaik: lebih banyak operasi tidak menambah akurasi, hanya menambah biaya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Satu model, banyak ambang\n\nModel memberi peluang, dan keputusan memerlukan ambang. Pemangku kepentingan yang berbeda memakai metrik berbeda sehingga memilih ambang berbeda dari model yang sama. Peneliti sering memilih ukuran gabungan seperti F satu. Tim produk mungkin menuntut recall tertentu pada presisi minimum. Tim keuangan memilih ambang yang menekan biaya."
+            },
+            {
+              "type": "code_example",
+              "filename": "tiga_pemangku.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000, dasar=-2.0)\nXte, yte = buat_tiket(2, 8000, dasar=-2.0)\nm = GradientBoostingClassifier(random_state=0).fit(Xtr, ytr)\np = m.predict_proba(Xte)[:, 1]\nth = np.unique(np.round(p, 2))\nbest = {}\nfor t in th:\n    pred = p >= t\n    tp = int((pred & (yte == 1)).sum())\n    fp = int((pred & (yte == 0)).sum())\n    fn = int(((~pred) & (yte == 1)).sum())\n    prec = tp / max(tp + fp, 1)\n    rec = tp / max(tp + fn, 1)\n    f1 = 2 * prec * rec / max(prec + rec, 1e-9)\n    biaya = fn * 50000 + fp * 2000\n    for nama, val in ((\"F satu\", f1), (\"recall dengan presisi minimal nol koma empat\", rec if prec >= 0.4 else -1), (\"biaya\", -biaya)):\n        if nama not in best or val > best[nama][0]:\n            best[nama] = (val, t, prec, rec)\nprint(\"satu model, tiga pemangku kepentingan dengan metrik berbeda memilih ambang berbeda\")\nfor nama, (val, t, prec, rec) in best.items():\n    print(nama, \"ambang\", round(float(t), 2), \"presisi\", round(prec, 3), \"recall\", round(rec, 3))",
+              "expected_output_note": "satu model, tiga pemangku kepentingan dengan metrik berbeda memilih ambang berbeda\nF satu ambang 0.31 presisi 0.561 recall 0.686\nrecall dengan presisi minimal nol koma empat ambang 0.13 presisi 0.414 recall 0.877\nbiaya ambang 0.05 presisi 0.303 recall 0.983",
+              "explanation": "Kode melatih satu model boosting, lalu mencari ambang terbaik untuk tiga metrik berbeda: F satu, recall dengan presisi minimal nol koma empat, dan biaya total dengan salah negatif lima puluh ribu serta salah positif dua ribu rupiah."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa model terbesar tidak otomatis terbaik di produksi?",
+            "options": [
+              "Operasi tambahan menambah biaya tanpa menambah akurasi",
+              "Model besar tidak bisa dilatih"
+            ],
+            "answer_index": 0,
+            "explanation": "Boosting lima ratus pohon dalam memiliki akurasi sekitar nol koma tujuh tiga sembilan enam, lebih rendah dari yang kecil.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca tiga ambang",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca tiga ambang\n\nDengan F satu, ambang terbaik sekitar nol koma tiga satu dengan presisi nol koma lima enam satu dan recall nol koma enam delapan enam. Dengan syarat presisi minimal nol koma empat, ambangnya sekitar nol koma satu tiga dengan recall nol koma delapan tujuh tujuh. Dengan metrik biaya, ambangnya sekitar nol koma nol lima dengan presisi nol koma tiga nol tiga dan recall nol koma sembilan delapan tiga. Satu model, tiga keputusan berbeda, dan semuanya benar menurut metrik masing masing."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menyatukan tujuan\n\nKarena itu tugas pertama di produksi adalah menyepakati satu metrik utama yang diterjemahkan ke bahasa bisnis, ditambah metrik pagar yang tidak boleh memburuk, misalnya antrean atau latensi. Kesepakatan ini harus tertulis sebelum model dilatih, bukan dicari sesudah hasil keluar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Benchmark dan pemilihan\n\nPada riset, perlombaan benchmark mendorong banyak model dicoba pada set uji yang sama. Setiap kali kita memilih yang terbaik pada set uji, angkanya menjadi lebih optimistis dari kemampuan sebenarnya. Efeknya sama dengan kutukan pemenang pada percobaan A/B, hanya di sini pemenangnya adalah model."
+            },
+            {
+              "type": "code_example",
+              "filename": "bias_pemilihan.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nr = np.random.default_rng(3)\nn_uji = 1000\ntrue_acc = 0.70\nprint(\"seratus model sama baiknya, akurasi sebenarnya\", true_acc, \"dievaluasi pada uji berukuran\", n_uji)\nfor K in (1, 10, 100):\n    sel = []\n    for k in range(300):\n        acc = r.binomial(n_uji, true_acc, K) / n_uji\n        i = int(np.argmax(acc))\n        baru = r.binomial(n_uji, true_acc) / n_uji\n        sel.append((acc[i], baru))\n    sel = np.array(sel)\n    print(\"jumlah model dicoba\", K, \"akurasi terbaik di uji rata rata\", round(float(sel[:, 0].mean()), 4), \"akurasi pada uji baru rata rata\", round(float(sel[:, 1].mean()), 4))",
+              "expected_output_note": "seratus model sama baiknya, akurasi sebenarnya 0.7 dievaluasi pada uji berukuran 1000\njumlah model dicoba 1 akurasi terbaik di uji rata rata 0.7015 akurasi pada uji baru rata rata 0.7005\njumlah model dicoba 10 akurasi terbaik di uji rata rata 0.7221 akurasi pada uji baru rata rata 0.7003\njumlah model dicoba 100 akurasi terbaik di uji rata rata 0.7363 akurasi pada uji baru rata rata 0.7011",
+              "explanation": "Kode mensimulasikan banyak model yang sama baiknya, dengan akurasi sebenarnya nol koma tujuh, dievaluasi pada uji seribu contoh. Untuk tiga jumlah model yang dicoba, kode memilih yang terbaik di uji dan membandingkannya dengan akurasinya pada uji baru."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca bias pemilihan\n\nDengan satu model, akurasi uji sekitar nol koma tujuh nol satu lima dan pada uji baru nol koma tujuh nol nol lima, hampir sama. Dengan sepuluh model, yang terbaik tampak sekitar nol koma tujuh dua dua satu di uji tetapi tetap sekitar nol koma tujuh nol nol tiga pada uji baru. Dengan seratus model, yang terbaik tampak sekitar nol koma tujuh tiga enam tiga, padahal akurasi sebenarnya tetap nol koma tujuh. Kenaikannya hanya hasil memilih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Akibat bagi produksi\n\nAngka benchmark yang tampak mengesankan perlu dibaca sebagai batas atas. Di produksi, gunakan data uji yang belum pernah dipakai memilih, dan pisahkan data untuk memilih model dari data untuk melaporkan hasil akhirnya. Makin banyak model dicoba, makin ketat pemisahan itu harus dijaga."
+            },
+            {
+              "type": "code_example",
+              "filename": "peringkat_berbeda.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000, dasar=-3.0, kuat_a=1.2)\nXte, yte = buat_tiket(2, 8000, dasar=-3.0, kuat_a=1.2)\nmodel = [(\"logistik\", LogisticRegression(max_iter=1000)), (\"pohon tiga\", DecisionTreeClassifier(max_depth=3, random_state=0)), (\"pohon delapan\", DecisionTreeClassifier(max_depth=8, random_state=0)), (\"boosting\", GradientBoostingClassifier(random_state=0)), (\"boosting dalam\", GradientBoostingClassifier(n_estimators=300, max_depth=5, random_state=0))]\nhasil = []\nfor nama, m in model:\n    m.fit(Xtr, ytr)\n    p = m.predict_proba(Xte)[:, 1]\n    auc = roc_auc_score(yte, p)\n    th = 2000 / 52000\n    pred = p >= th\n    biaya = (int(((~pred) & (yte == 1)).sum()) * 50000 + int((pred & (yte == 0)).sum()) * 2000) / len(yte)\n    hasil.append((nama, auc, biaya))\nra = np.argsort(np.argsort([-h[1] for h in hasil])) + 1\nrb = np.argsort(np.argsort([h[2] for h in hasil])) + 1\nprint(\"peringkat menurut AUC dan menurut biaya per tiket pada ambang impas\")\nfor (nama, auc, biaya), a, b in zip(hasil, ra, rb):\n    print(nama, \"AUC\", round(float(auc), 4), \"peringkat\", int(a), \"biaya per tiket\", round(float(biaya)), \"peringkat\", int(b))",
+              "expected_output_note": "peringkat menurut AUC dan menurut biaya per tiket pada ambang impas\nlogistik AUC 0.7974 peringkat 4 biaya per tiket 1482 peringkat 2\npohon tiga AUC 0.8038 peringkat 2 biaya per tiket 1484 peringkat 3\npohon delapan AUC 0.7654 peringkat 5 biaya per tiket 1848 peringkat 5\nboosting AUC 0.821 peringkat 1 biaya per tiket 1462 peringkat 1\nboosting dalam AUC 0.8005 peringkat 3 biaya per tiket 1672 peringkat 4",
+              "explanation": "Kode melatih lima model, lalu memeringkatkannya menurut AUC dan menurut biaya per tiket pada ambang impas untuk salah negatif lima puluh ribu dan salah positif dua ribu rupiah."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa tiga pemangku kepentingan memilih ambang berbeda dari satu model?",
+            "options": [
+              "Modelnya berubah",
+              "Metrik mereka berbeda"
+            ],
+            "answer_index": 1,
+            "explanation": "Ambang terbaik sekitar nol koma tiga satu, nol koma satu tiga, dan nol koma nol lima.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca dua peringkat",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca dua peringkat\n\nBoosting berperingkat satu pada kedua ukuran, dengan AUC sekitar nol koma delapan dua satu. Tetapi regresi logistik berperingkat empat menurut AUC dan dua menurut biaya, sedangkan pohon kedalaman tiga berperingkat dua menurut AUC dan tiga menurut biaya. Pohon kedalaman delapan terburuk pada keduanya. Ukuran luring yang umum tidak selalu mengurutkan model sama seperti biaya sebenarnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Contoh dari layanan tiket\n\nPada layanan tiket, peneliti mungkin senang dengan kenaikan AUC satu poin. Kepala operasi bertanya apakah antrean tiket mendesak menjadi lebih pendek. Kepala keuangan bertanya apakah biaya komputasi per tiket masih di bawah penghematan. Setiap pertanyaan sah, dan tidak ada yang dijawab oleh AUC. Laporan produksi yang baik menjawab ketiganya dengan angka yang sama dasarnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Dari model ke sistem\n\nDi produksi, model hanyalah satu komponen dari sistem yang juga mencakup pengumpulan data, fitur, penyajian, pemantauan, dan antarmuka bagi orang yang bertindak atas prediksi. Kinerja sistem dibatasi oleh komponen terlemah. Model yang sangat baik di dalam sistem yang datanya terlambat atau yang keluarannya diabaikan tidak memberi nilai apa pun."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dengan tiga sinyal, jumlah operasi hanya pengganti kasar bagi latensi, dan biaya per operasi, nilai per poin akurasi, serta biaya kesalahan adalah angka yang saya pilih. Peringkat model pada data nyata bisa sangat berbeda."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: memilih model hanya dari satu metrik riset; mengabaikan biaya komputasi saat melayani; menyepakati metrik sesudah melihat hasil; dan melaporkan akurasi terbaik pada set uji yang dipakai untuk memilih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nRiset dan produksi memiliki tujuan berbeda, model dinilai dengan utilitas yang memasukkan biaya, pemangku kepentingan berbeda memilih ambang berbeda dari model yang sama, dan memilih terbaik pada set uji yang sama menggelembungkan angka yang dilaporkan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menuliskan kesepakatan metrik\n\nKesepakatan metrik sebaiknya berupa satu halaman: metrik utama dan satuannya, metrik pagar beserta batasnya, ambang atau cara memilih ambang, dan siapa yang berwenang mengubahnya. Dokumen pendek ini mencegah perdebatan berulang setiap kali hasil terlihat kurang menyenangkan, dan memberi dasar bagi pemantauan sesudah peluncuran."
+            },
+            {
+              "type": "text",
+              "markdown": "## Riset yang berguna bagi produksi\n\nPerbedaan ini tidak berarti riset tidak berguna. Metode baru dari riset sering membuka peningkatan besar bagi produksi. Yang perlu dijaga adalah penerjemahannya: setiap metode yang dibawa dari makalah diuji ulang pada data sendiri, dengan metrik sendiri, dan dengan biaya layanan yang sebenarnya."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa penyebab kenaikan akurasi terbaik pada set uji saat seratus model dicoba?",
+            "options": [
+              "Memilih yang terbaik dari banyak model yang sama baiknya",
+              "Model menjadi lebih pintar"
+            ],
+            "answer_index": 0,
+            "explanation": "Akurasi sebenarnya tetap nol koma tujuh sedangkan terbaik tampak sekitar nol koma tujuh tiga enam.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H1-02-1-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `utilitas(akurasi, ops, nilai_per_poin, biaya_per_op)` yang mengembalikan `akurasi * 100 * nilai_per_poin - ops * biaya_per_op` dibulatkan dua desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def utilitas(akurasi, ops, nilai_per_poin, biaya_per_op):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "utilitas(0.75, 10, 1000, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert utilitas(0.75, 10, 1000, 5) == 74950.0"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "utilitas(0.5, 0, 100, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert utilitas(0.5, 0, 100, 10) == 5000.0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "utilitas(0.0, 4, 100, 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert utilitas(0.0, 4, 100, 2) == -8.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "utilitas(1.0, 100, 10, 0.5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert utilitas(1.0, 100, 10, 0.5) == 950.0"
+              }
+            ]
+          },
+          "hint": "Hitung nilai akurasi lalu kurangi biaya operasi.",
+          "solution": "def utilitas(akurasi, ops, nilai_per_poin, biaya_per_op):\n    return round(akurasi * 100 * nilai_per_poin - ops * biaya_per_op, 2)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-02-1-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `recall_pada_presisi(p, y, min_presisi)` yang menelusuri tiap nilai unik `t` dari `p` sebagai ambang `p >= t`.",
+          "note": "Untuk ambang dengan presisi sedikitnya `min_presisi`, hitung recall. Kembalikan recall terbesar dibulatkan tiga desimal, atau `0.0` bila tidak ada.",
+          "filename": "solution.py",
+          "starter_code": "def recall_pada_presisi(p, y, min_presisi):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "recall_pada_presisi([0.9, 0.8, 0.3, 0.2], [1,...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert recall_pada_presisi([0.9, 0.8, 0.3, 0.2], [1, 1, 0, 1], 0.9) == 0.667"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "recall_pada_presisi([0.9, 0.8, 0.3, 0.2], [1,...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert recall_pada_presisi([0.9, 0.8, 0.3, 0.2], [1, 1, 0, 1], 0.7) == 1.0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "recall_pada_presisi([0.1], [0], 0.5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert recall_pada_presisi([0.1], [0], 0.5) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "recall_pada_presisi([], [], 0.5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert recall_pada_presisi([], [], 0.5) == 0.0"
+              }
+            ]
+          },
+          "hint": "Hitung presisi dan recall untuk tiap ambang kandidat.",
+          "solution": "def recall_pada_presisi(p, y, min_presisi):\n    total = sum(y)\n    if total == 0:\n        return 0.0\n    terbaik = 0.0\n    for t in sorted(set(p)):\n        tp = sum(1 for a, b in zip(p, y) if a >= t and b == 1)\n        n = sum(1 for a in p if a >= t)\n        if n and tp / n >= min_presisi:\n            terbaik = max(terbaik, tp / total)\n    return round(terbaik, 3)",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-02-1-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `kelebihan_pilihan(akurasi_uji, benar)` yang mengembalikan `max(akurasi_uji) - benar` dibulatkan tiga desimal, atau `None` bila daftar kosong.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def kelebihan_pilihan(akurasi_uji, benar):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "kelebihan_pilihan([0.71, 0.74], 0.7)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kelebihan_pilihan([0.71, 0.74], 0.7) == 0.04"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "kelebihan_pilihan([], 0.7)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kelebihan_pilihan([], 0.7) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "kelebihan_pilihan([0.7], 0.7)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kelebihan_pilihan([0.7], 0.7) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "kelebihan_pilihan([0.65, 0.6], 0.7)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kelebihan_pilihan([0.65, 0.6], 0.7) == -0.05"
+              }
+            ]
+          },
+          "hint": "Ambil nilai terbesar dan kurangi akurasi sebenarnya.",
+          "solution": "def kelebihan_pilihan(akurasi_uji, benar):\n    if not akurasi_uji:\n        return None\n    return round(max(akurasi_uji) - benar, 3)",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-02-1-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `peringkat(skor)` yang mengembalikan daftar peringkat tiap posisi, dengan satu untuk skor terbesar.",
+          "note": "Bila skor sama, indeks lebih kecil mendapat peringkat lebih baik.",
+          "filename": "solution.py",
+          "starter_code": "def peringkat(skor):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "peringkat([0.5, 0.9, 0.5])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peringkat([0.5, 0.9, 0.5]) == [2, 1, 3]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "peringkat([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peringkat([]) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "peringkat([1, 2, 3])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peringkat([1, 2, 3]) == [3, 2, 1]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "peringkat([4, 4])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peringkat([4, 4]) == [1, 2]"
+              }
+            ]
+          },
+          "hint": "Urutkan indeks menurut skor menurun lalu indeks menaik, dan isi peringkatnya.",
+          "solution": "def peringkat(skor):\n    urut = sorted(range(len(skor)), key=lambda i: (-skor[i], i))\n    hasil = [0] * len(skor)\n    for r, i in enumerate(urut):\n        hasil[i] = r + 1\n    return hasil",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Mengapa model terbesar tidak otomatis terbaik di produksi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Operasi tambahan menambah biaya tanpa menambah akurasi",
+              "description": ""
+            },
+            {
+              "label": "Model besar tidak bisa dilatih",
+              "description": ""
+            },
+            {
+              "label": "Akurasinya selalu lebih rendah",
+              "description": ""
+            },
+            {
+              "label": "Biaya tidak penting",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Biaya.",
+          "explanation": "Boosting lima ratus pohon dalam memiliki akurasi sekitar nol koma tujuh tiga sembilan enam, lebih rendah dari yang kecil."
+        },
+        {
+          "q": "Mengapa tiga pemangku kepentingan memilih ambang berbeda dari satu model?",
+          "code": null,
+          "options": [
+            {
+              "label": "Metrik mereka berbeda",
+              "description": ""
+            },
+            {
+              "label": "Modelnya berubah",
+              "description": ""
+            },
+            {
+              "label": "Datanya berbeda",
+              "description": ""
+            },
+            {
+              "label": "Ambang tidak berpengaruh",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Metrik.",
+          "explanation": "Ambang terbaik sekitar nol koma tiga satu, nol koma satu tiga, dan nol koma nol lima."
+        },
+        {
+          "q": "Apa penyebab kenaikan akurasi terbaik pada set uji saat seratus model dicoba?",
+          "code": null,
+          "options": [
+            {
+              "label": "Memilih yang terbaik dari banyak model yang sama baiknya",
+              "description": ""
+            },
+            {
+              "label": "Model menjadi lebih pintar",
+              "description": ""
+            },
+            {
+              "label": "Set uji berubah",
+              "description": ""
+            },
+            {
+              "label": "Data bocor",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Seleksi.",
+          "explanation": "Akurasi sebenarnya tetap nol koma tujuh sedangkan terbaik tampak sekitar nol koma tujuh tiga enam."
+        },
+        {
+          "q": "Apa yang ditunjukkan perbedaan peringkat AUC dan biaya?",
+          "code": null,
+          "options": [
+            {
+              "label": "Metrik luring umum tidak selalu mengurutkan model seperti biaya sebenarnya",
+              "description": ""
+            },
+            {
+              "label": "AUC selalu salah",
+              "description": ""
+            },
+            {
+              "label": "Biaya tidak bisa dihitung",
+              "description": ""
+            },
+            {
+              "label": "Peringkat selalu sama",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Urutan.",
+          "explanation": "Regresi logistik berperingkat empat menurut AUC dan dua menurut biaya."
+        },
+        {
+          "q": "Apa yang sebaiknya disepakati sebelum melatih model produksi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Metrik utama, metrik pagar, dan cara memilih ambang",
+              "description": ""
+            },
+            {
+              "label": "Hanya jenis model",
+              "description": ""
+            },
+            {
+              "label": "Hanya ukuran data",
+              "description": ""
+            },
+            {
+              "label": "Hanya nama proyek",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Tertulis.",
+          "explanation": "Kesepakatan setelah melihat hasil cenderung memilih yang paling menyenangkan."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Memilih model hanya dari satu metrik riset. Lebih baik: Hitung utilitas dengan biaya komputasi dan biaya kesalahan.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Memilih model hanya dari satu metrik riset.",
+          "fix": "Hitung utilitas dengan biaya komputasi dan biaya kesalahan."
+        },
+        {
+          "mistake": "Menyepakati metrik sesudah melihat hasil.",
+          "fix": "Tulis metrik utama, metrik pagar, dan cara memilih ambang sebelum melatih."
+        },
+        {
+          "mistake": "Melaporkan akurasi terbaik dari set uji yang dipakai untuk memilih.",
+          "fix": "Pisahkan data untuk memilih model dari data untuk melaporkan hasil."
+        }
+      ],
+      "summary": [
+        "Riset dan produksi punya tujuan berbeda, sehingga model dinilai dengan utilitas yang memasukkan biaya.",
+        "Pemangku kepentingan berbeda memilih ambang berbeda dari model yang sama.",
+        "Memilih yang terbaik pada set uji yang sama menggelembungkan angka yang dilaporkan.",
+        "Metrik luring umum tidak selalu mengurutkan model seperti biaya sebenarnya."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Tujuan yang berbeda: kinerja riset, kebutuhan produksi, dan pemangku kepentingan"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih lima model pada data tiket yang sama, menghitung akurasi uji dan jumlah operasi per prediksi sebagai pengganti latensi, lalu menghitung utilitas sebagai nilai akurasi dikurangi biaya operasi dengan angka yang saya asumsikan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000)\nXte, yte = buat_tiket(2, 8000)\nmodel = [\n    (\"regresi logistik\", LogisticRegression(max_iter=1000), 3),\n    (\"pohon kedalaman tiga\", DecisionTreeClassifier(max_depth=3, random_state=0), 3),\n    (\"boosting dua puluh pohon\", GradientBoostingClassifier(n_estimators=20, random_state=0), 20 * 3),\n    (\"boosting seratus pohon\", GradientBoostingClassifier(n_estimators=100, random_state=0), 100 * 3),\n    (\"boosting lima ratus pohon kedalaman lima\", GradientBoostingClassifier(n_estimators=500, max_depth=5, random_state=0), 500 * 5),\n]\nnilai_poin, biaya_op = 40000.0, 25.0\nprint(\"anggaran operasi per prediksi sebagai pengganti latensi, nilai per poin akurasi\", nilai_poin, \"biaya per operasi\", biaya_op)\nfor nama, m, ops in model:\n    m.fit(Xtr, ytr)\n    acc = float((m.predict(Xte) == yte).mean())\n    print(nama, \"akurasi\", round(acc, 4), \"operasi\", ops, \"utilitas\", round(acc * 100 * nilai_poin - ops * biaya_op))"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih satu model boosting, lalu mencari ambang terbaik untuk tiga metrik berbeda: F satu, recall dengan presisi minimal nol koma empat, dan biaya total dengan salah negatif lima puluh ribu serta salah positif dua ribu rupiah."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000, dasar=-2.0)\nXte, yte = buat_tiket(2, 8000, dasar=-2.0)\nm = GradientBoostingClassifier(random_state=0).fit(Xtr, ytr)\np = m.predict_proba(Xte)[:, 1]\nth = np.unique(np.round(p, 2))\nbest = {}\nfor t in th:\n    pred = p >= t\n    tp = int((pred & (yte == 1)).sum())\n    fp = int((pred & (yte == 0)).sum())\n    fn = int(((~pred) & (yte == 1)).sum())\n    prec = tp / max(tp + fp, 1)\n    rec = tp / max(tp + fn, 1)\n    f1 = 2 * prec * rec / max(prec + rec, 1e-9)\n    biaya = fn * 50000 + fp * 2000\n    for nama, val in ((\"F satu\", f1), (\"recall dengan presisi minimal nol koma empat\", rec if prec >= 0.4 else -1), (\"biaya\", -biaya)):\n        if nama not in best or val > best[nama][0]:\n            best[nama] = (val, t, prec, rec)\nprint(\"satu model, tiga pemangku kepentingan dengan metrik berbeda memilih ambang berbeda\")\nfor nama, (val, t, prec, rec) in best.items():\n    print(nama, \"ambang\", round(float(t), 2), \"presisi\", round(prec, 3), \"recall\", round(rec, 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan banyak model yang sama baiknya, dengan akurasi sebenarnya nol koma tujuh, dievaluasi pada uji seribu contoh. Untuk tiga jumlah model yang dicoba, kode memilih yang terbaik di uji dan membandingkannya dengan akurasinya pada uji baru."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nr = np.random.default_rng(3)\nn_uji = 1000\ntrue_acc = 0.70\nprint(\"seratus model sama baiknya, akurasi sebenarnya\", true_acc, \"dievaluasi pada uji berukuran\", n_uji)\nfor K in (1, 10, 100):\n    sel = []\n    for k in range(300):\n        acc = r.binomial(n_uji, true_acc, K) / n_uji\n        i = int(np.argmax(acc))\n        baru = r.binomial(n_uji, true_acc) / n_uji\n        sel.append((acc[i], baru))\n    sel = np.array(sel)\n    print(\"jumlah model dicoba\", K, \"akurasi terbaik di uji rata rata\", round(float(sel[:, 0].mean()), 4), \"akurasi pada uji baru rata rata\", round(float(sel[:, 1].mean()), 4))"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih lima model, lalu memeringkatkannya menurut AUC dan menurut biaya per tiket pada ambang impas untuk salah negatif lima puluh ribu dan salah positif dua ribu rupiah."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000, dasar=-3.0, kuat_a=1.2)\nXte, yte = buat_tiket(2, 8000, dasar=-3.0, kuat_a=1.2)\nmodel = [(\"logistik\", LogisticRegression(max_iter=1000)), (\"pohon tiga\", DecisionTreeClassifier(max_depth=3, random_state=0)), (\"pohon delapan\", DecisionTreeClassifier(max_depth=8, random_state=0)), (\"boosting\", GradientBoostingClassifier(random_state=0)), (\"boosting dalam\", GradientBoostingClassifier(n_estimators=300, max_depth=5, random_state=0))]\nhasil = []\nfor nama, m in model:\n    m.fit(Xtr, ytr)\n    p = m.predict_proba(Xte)[:, 1]\n    auc = roc_auc_score(yte, p)\n    th = 2000 / 52000\n    pred = p >= th\n    biaya = (int(((~pred) & (yte == 1)).sum()) * 50000 + int((pred & (yte == 0)).sum()) * 2000) / len(yte)\n    hasil.append((nama, auc, biaya))\nra = np.argsort(np.argsort([-h[1] for h in hasil])) + 1\nrb = np.argsort(np.argsort([h[2] for h in hasil])) + 1\nprint(\"peringkat menurut AUC dan menurut biaya per tiket pada ambang impas\")\nfor (nama, auc, biaya), a, b in zip(hasil, ra, rb):\n    print(nama, \"AUC\", round(float(auc), 4), \"peringkat\", int(a), \"biaya per tiket\", round(float(biaya)), \"peringkat\", int(b))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H1-02-2",
+      "title": "Data dan komputasi: benchmark statis lawan produksi yang bergeser",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Mengukur jarak antara akurasi benchmark statis dan akurasi produksi ketika data bergeser",
+        "Menghitung biaya total model dari biaya pelatihan sekali dan biaya melayani yang berulang",
+        "Menunjukkan bagaimana keterlambatan fitur menurunkan kinerja",
+        "Membaca akibat keterlambatan label pada kesegaran data latih"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Data yang diam dan data yang hidup",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Data yang diam dan data yang hidup\n\nPada riset, data biasanya statis: kumpulan contoh tetap yang dipakai semua orang, sehingga hasilnya dapat dibandingkan. Pada produksi, data mengalir dan berubah. Pelanggan baru datang, produk berganti, musim berubah, dan sebagian fitur terlambat. Model yang tampak baik pada benchmark statis dapat memburuk perlahan tanpa ada kode yang berubah."
+            },
+            {
+              "type": "code_example",
+              "filename": "benchmark_lawan_produksi.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000)\nXb, yb = buat_tiket(2, 8000)\nm = GradientBoostingClassifier(random_state=0).fit(Xtr, ytr)\nprint(\"benchmark statis akurasi\", round(float((m.predict(Xb) == yb).mean()), 4))\nfor minggu in (0, 4, 8, 12, 16, 20):\n    geser = 0.12 * minggu\n    kuat = max(0.5, 1.5 - 0.04 * minggu)\n    Xp, yp = buat_tiket(100 + minggu, 8000, geser=geser, kuat_a=kuat, dasar=-1.0 - 0.05 * minggu)\n    print(\"minggu\", minggu, \"geser sinyal\", round(geser, 2), \"kekuatan\", round(kuat, 2), \"akurasi produksi\", round(float((m.predict(Xp) == yp).mean()), 4), \"porsi positif\", round(float(yp.mean()), 3))",
+              "expected_output_note": "benchmark statis akurasi 0.7574\nminggu 0 geser sinyal 0.0 kekuatan 1.5 akurasi produksi 0.7629 porsi positif 0.394\nminggu 4 geser sinyal 0.48 kekuatan 1.34 akurasi produksi 0.7279 porsi positif 0.455\nminggu 8 geser sinyal 0.96 kekuatan 1.18 akurasi produksi 0.6954 porsi positif 0.515\nminggu 12 geser sinyal 1.44 kekuatan 1.02 akurasi produksi 0.6452 porsi positif 0.544\nminggu 16 geser sinyal 1.92 kekuatan 0.86 akurasi produksi 0.5897 porsi positif 0.535\nminggu 20 geser sinyal 2.4 kekuatan 0.7 akurasi produksi 0.5219 porsi positif 0.498",
+              "explanation": "Kode melatih satu model boosting, mencetak akurasinya pada benchmark statis, lalu mengevaluasinya pada data produksi mingguan yang sinyal utamanya bergeser dan melemah seiring waktu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca penurunan\n\nAkurasi benchmark sekitar nol koma tujuh lima tujuh empat. Pada minggu pertama produksi, akurasinya sekitar nol koma tujuh enam dua sembilan, hampir sama. Pada minggu keempat sekitar nol koma tujuh dua tujuh sembilan, minggu kedelapan nol koma enam sembilan lima empat, minggu kedua belas nol koma enam empat lima dua, dan minggu kedua puluh sekitar nol koma lima dua satu sembilan, hampir setara tebakan. Porsi positif juga naik dari sekitar nol koma tiga sembilan empat menjadi sekitar nol koma lima empat empat sebelum turun lagi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Seberapa realistis\n\nPergeseran dalam simulasi ini sengaja dibuat besar supaya terlihat dalam dua puluh minggu. Pergeseran nyata biasanya lebih lambat dan tidak seragam, tetapi arahnya sama: model beku menurun, dan penurunannya tidak diketahui kecuali kita mengukurnya terus menerus. Angka di sini bukan prakiraan untuk sistem mana pun."
+            },
+            {
+              "type": "text",
+              "markdown": "## Dua jenis biaya komputasi\n\nModel punya biaya pelatihan, yang dibayar sekali atau berkala, dan biaya melayani, yang dibayar setiap permintaan. Riset berfokus pada throughput pelatihan: seberapa cepat model besar dilatih. Produksi berfokus pada latensi dan biaya melayani, karena biaya itu berulang sebanyak permintaan."
+            },
+            {
+              "type": "code_example",
+              "filename": "biaya_komputasi.py",
+              "runnable": true,
+              "code": "latih = {\"regresi logistik\": 2e6, \"boosting kecil\": 15e6, \"model besar\": 400e6}\nper_req = {\"regresi logistik\": 0.05, \"boosting kecil\": 0.4, \"model besar\": 6.0}\nprint(\"biaya total dua belas bulan dalam juta rupiah menurut volume permintaan per bulan\")\nfor vol in (1e5, 1e6, 1e7, 1e8):\n    baris = []\n    for nama in latih:\n        total = latih[nama] + per_req[nama] * vol * 12\n        baris.append(nama + \" \" + str(round(total / 1e6, 1)))\n    inf_share = [round(per_req[n] * vol * 12 / (latih[n] + per_req[n] * vol * 12), 3) for n in latih]\n    print(\"volume\", int(vol), \"; \".join(baris), \"porsi biaya layanan\", inf_share)",
+              "expected_output_note": "biaya total dua belas bulan dalam juta rupiah menurut volume permintaan per bulan\nvolume 100000 regresi logistik 2.1; boosting kecil 15.5; model besar 407.2 porsi biaya layanan [0.029, 0.031, 0.018]\nvolume 1000000 regresi logistik 2.6; boosting kecil 19.8; model besar 472.0 porsi biaya layanan [0.231, 0.242, 0.153]\nvolume 10000000 regresi logistik 8.0; boosting kecil 63.0; model besar 1120.0 porsi biaya layanan [0.75, 0.762, 0.643]\nvolume 100000000 regresi logistik 62.0; boosting kecil 495.0; model besar 7600.0 porsi biaya layanan [0.968, 0.97, 0.947]",
+              "explanation": "Kode menghitung biaya total dua belas bulan untuk tiga model dengan biaya pelatihan dan biaya per permintaan yang berbeda, menurut empat volume permintaan per bulan, dan mencetak porsi biaya yang berasal dari melayani."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca biaya\n\nPada seratus ribu permintaan per bulan, biaya dua belas bulan sekitar dua juta rupiah untuk regresi logistik, sekitar lima belas juta untuk boosting kecil, dan sekitar empat ratus tujuh juta untuk model besar. Biaya pelatihan mendominasi dengan porsi layanan hanya sekitar tiga persen. Pada seratus juta permintaan per bulan, melayani mendominasi, dengan porsi sekitar sembilan puluh tujuh persen untuk dua model kecil."
+            },
+            {
+              "type": "text",
+              "markdown": "## Titik silang\n\nPada satu juta permintaan, porsi layanan sudah sekitar nol koma dua tiga satu untuk logistik dan nol koma satu lima tiga untuk model besar, dan pada sepuluh juta sekitar nol koma tujuh lima dan nol koma enam empat tiga. Titik silangnya bergantung pada volume. Model besar yang murah dilayani pada volume rendah bisa menjadi beban besar pada volume tinggi, sehingga pilihan model perlu dihitung pada volume yang diharapkan, bukan volume percobaan."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang ditunjukkan penurunan akurasi mingguan pada contoh?",
+            "options": [
+              "Model beku menurun ketika data bergeser",
+              "Model membaik seiring waktu"
+            ],
+            "answer_index": 0,
+            "explanation": "Akurasi turun dari sekitar nol koma tujuh enam menjadi sekitar nol koma lima dua dalam dua puluh minggu.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Kesegaran fitur",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Kesegaran fitur\n\nTidak semua sinyal tersedia secara instan. Fitur yang dihitung dari batch malam hari terlambat satu hari saat melayani, dan fitur dari sistem lain mungkin terlambat lebih lama. Bila hasil bergantung pada nilai sinyal terbaru, keterlambatan menurunkan kinerja dengan kecepatan yang bergantung pada seberapa cepat sinyal berubah."
+            },
+            {
+              "type": "code_example",
+              "filename": "keterlambatan_fitur.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nr = np.random.default_rng(5)\nT = 4000\ns = np.zeros(T)\nfor t in range(1, T):\n    s[t] = 0.9 * s[t - 1] + r.normal(0, 0.5)\ny = (r.random(T) < sig(1.5 * s - 0.3)).astype(int)\nprint(\"sinyal berautokorelasi tinggi, hasil bergantung pada nilai sinyal terkini; fitur telat k langkah\")\nfor k in (0, 1, 3, 7, 14, 30):\n    x = s[: T - k] if k else s\n    yy = y[k:] if k else y\n    m = LogisticRegression(max_iter=1000).fit(x[:2000].reshape(-1, 1), yy[:2000])\n    p = m.predict_proba(x[2000:].reshape(-1, 1))[:, 1]\n    print(\"keterlambatan\", k, \"AUC\", round(float(roc_auc_score(yy[2000:], p)), 4))",
+              "expected_output_note": "sinyal berautokorelasi tinggi, hasil bergantung pada nilai sinyal terkini; fitur telat k langkah\nketerlambatan 0 AUC 0.8403\nketerlambatan 1 AUC 0.8096\nketerlambatan 3 AUC 0.7551\nketerlambatan 7 AUC 0.6757\nketerlambatan 14 AUC 0.5693\nketerlambatan 30 AUC 0.5194",
+              "explanation": "Kode membuat sinyal berautokorelasi tinggi dan hasil yang bergantung pada nilai sinyal terkini. Kode melatih regresi logistik dengan fitur yang terlambat nol sampai tiga puluh langkah, dan mencetak AUC pada data uji."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca keterlambatan\n\nTanpa keterlambatan, AUC sekitar nol koma delapan empat nol tiga. Dengan keterlambatan satu langkah sekitar nol koma delapan nol sembilan enam, tiga langkah sekitar nol koma tujuh lima lima satu, tujuh langkah sekitar nol koma enam tujuh lima tujuh, dan empat belas langkah sekitar nol koma lima enam sembilan tiga. Pada tiga puluh langkah, AUC sekitar nol koma lima satu sembilan empat, hampir tidak ada sinyal. Makin lama fitur terlambat, makin kosong informasinya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Akibat bagi rancangan\n\nKarena itu rancangan sistem harus menyebutkan keterlambatan yang diperbolehkan untuk setiap fitur, dan model dievaluasi dengan keterlambatan yang sama seperti saat melayani. Model yang dilatih dengan nilai segar tetapi dilayani dengan nilai lama akan mengecewakan, dan masalahnya tidak tampak pada uji luring biasa."
+            },
+            {
+              "type": "text",
+              "markdown": "## Keterlambatan label\n\nMasalah serupa terjadi pada label. Hasil sebenarnya sering baru diketahui sesudah beberapa minggu, misalnya apakah pelanggan benar benar berhenti. Model baru hanya dapat dilatih pada data yang labelnya sudah lengkap, jadi data terbaru tidak dapat dipakai. Bila pola berubah cepat, model belajar dari dunia yang sudah lewat."
+            },
+            {
+              "type": "code_example",
+              "filename": "keterlambatan_label.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\ndef minggu(k, n=3000):\n    return buat_tiket(700 + k, n, kuat_a=max(0.3, 1.5 - 0.06 * k), dasar=-1.0 - 0.03 * k)\nW = [minggu(k) for k in range(40)]\nprint(\"model dilatih pada data berlabel; label baru tersedia sesudah tunda minggu; diuji pada minggu tiga puluh sampai tiga puluh sembilan\")\nfor tunda in (0, 2, 4, 8, 12):\n    akhir = 30 - tunda\n    X = np.vstack([W[j][0] for j in range(max(akhir - 8, 0), akhir)])\n    y = np.concatenate([W[j][1] for j in range(max(akhir - 8, 0), akhir)])\n    m = LogisticRegression(max_iter=1000).fit(X, y)\n    acc = np.mean([(m.predict(W[j][0]) == W[j][1]).mean() for j in range(30, 40)])\n    print(\"tunda label\", tunda, \"minggu, data latih sampai minggu\", akhir, \"akurasi\", round(float(acc), 4))",
+              "expected_output_note": "model dilatih pada data berlabel; label baru tersedia sesudah tunda minggu; diuji pada minggu tiga puluh sampai tiga puluh sembilan\ntunda label 0 minggu, data latih sampai minggu 30 akurasi 0.8128\ntunda label 2 minggu, data latih sampai minggu 28 akurasi 0.8129\ntunda label 4 minggu, data latih sampai minggu 26 akurasi 0.8128\ntunda label 8 minggu, data latih sampai minggu 22 akurasi 0.8083\ntunda label 12 minggu, data latih sampai minggu 18 akurasi 0.786",
+              "explanation": "Kode membuat empat puluh minggu tiket dengan pola yang melemah perlahan. Untuk lima nilai keterlambatan label, kode melatih regresi logistik pada delapan minggu data berlabel terbaru yang tersedia, dan mencetak akurasi rata rata pada minggu tiga puluh sampai tiga puluh sembilan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca keterlambatan label\n\nDengan keterlambatan nol sampai empat minggu, akurasi sekitar nol koma delapan satu dua delapan, hampir tidak berubah. Dengan delapan minggu sekitar nol koma delapan nol delapan tiga, dan dengan dua belas minggu sekitar nol koma tujuh delapan enam. Pada contoh ini keterlambatan label pendek hampir tidak berpengaruh karena pola melemah lambat, tetapi keterlambatan panjang mulai terasa."
+            }
+          ],
+          "quick_check": {
+            "question": "Kapan biaya melayani mendominasi biaya total?",
+            "options": [
+              "Pada volume kecil",
+              "Pada volume permintaan besar"
+            ],
+            "answer_index": 1,
+            "explanation": "Pada seratus juta permintaan porsi layanan sekitar sembilan puluh tujuh persen untuk model kecil.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Jangan menyamaratakan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Jangan menyamaratakan\n\nDampak keterlambatan label bergantung pada kecepatan perubahan pola, dan di sini perubahannya sengaja lambat. Pada masalah lain di mana pola berubah cepat, keterlambatan empat minggu sudah bisa merusak. Ukur kecepatan perubahan pada data sendiri sebelum memutuskan seberapa segar data latih harus dijaga."
+            },
+            {
+              "type": "text",
+              "markdown": "## Apa yang diukur terus menerus\n\nPemantauan minimum untuk pergeseran mencakup tiga hal. Pertama sebaran masukan, misalnya rata rata dan simpangan tiap fitur per minggu. Kedua sebaran keluaran, misalnya porsi tiket ditandai mendesak. Ketiga kinerja nyata begitu label tersedia. Perubahan pada dua yang pertama muncul lebih awal dan menjadi peringatan sebelum kinerja nyata terlihat turun."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pelatihan ulang sebagai kebijakan\n\nPelatihan ulang bukan acara sekali jalan melainkan kebijakan: pemicunya, data apa yang dipakai, bagaimana versi baru dibandingkan dengan versi lama, dan kapan versi baru dilepas. Kebijakan tertulis mencegah dua kegagalan umum: model yang dibiarkan membusuk karena tidak ada yang bertugas, dan model yang diganti tanpa bukti bahwa versi baru lebih baik."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengorbankan kesegaran demi biaya\n\nKesegaran data dan fitur punya harga. Fitur yang dihitung per permintaan lebih segar tetapi mahal, fitur batch lebih murah tetapi terlambat. Keputusan yang masuk akal adalah menaksir berapa AUC yang hilang untuk setiap tingkat keterlambatan, lalu membandingkannya dengan biaya agar fitur lebih segar, bukan memilih yang paling segar tanpa menghitung."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Pergeseran, volume, biaya, dan keterlambatan seluruhnya angka rancangan saya pada data simulasi. Pada data nyata pergeserannya lebih beragam, dan beberapa fitur hilang sama sekali, bukan sekadar terlambat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: menganggap angka benchmark berlaku selamanya; memilih model dari volume percobaan; mengevaluasi dengan fitur segar padahal layanan memakai fitur terlambat; dan mengabaikan keterlambatan label saat menentukan data latih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nData produksi bergeser sedangkan benchmark diam, biaya melayani berulang dan bisa mendominasi pada volume besar, keterlambatan fitur dan label menurunkan kinerja dengan kecepatan yang bergantung pada seberapa cepat pola berubah, dan semuanya harus diukur pada kondisi layanan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengukur di kondisi layanan\n\nCara paling sederhana mengukur semua ini adalah merekam fitur persis seperti yang dilihat model saat melayani, lengkap dengan keterlambatannya, lalu memakai rekaman itu untuk evaluasi dan pelatihan berikutnya. Rekaman ini menutup jarak antara dunia uji dan dunia nyata, dan lebih murah daripada mencoba menebak seberapa besar jaraknya."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa model yang dilatih dengan fitur segar bisa mengecewakan saat layanan?",
+            "options": [
+              "Fitur saat layanan terlambat sehingga informasinya berkurang",
+              "Model lupa cara belajar"
+            ],
+            "answer_index": 0,
+            "explanation": "AUC turun dari sekitar nol koma delapan empat nol tiga ke nol koma lima enam sembilan tiga pada keterlambatan empat belas langkah.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H1-02-2-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `selisih_benchmark(acc_bench, acc_prod)` yang mengembalikan `acc_bench` dikurangi rata rata `acc_prod`, dibulatkan tiga desimal, atau `None` bila `acc_prod` kosong.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def selisih_benchmark(acc_bench, acc_prod):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "selisih_benchmark(0.8, [0.7, 0.6])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_benchmark(0.8, [0.7, 0.6]) == 0.15"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "selisih_benchmark(0.8, [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_benchmark(0.8, []) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "selisih_benchmark(0.7, [0.7])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_benchmark(0.7, [0.7]) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "selisih_benchmark(0.5, [0.6])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_benchmark(0.5, [0.6]) == -0.1"
+              }
+            ]
+          },
+          "hint": "Kurangi rata rata akurasi produksi dari akurasi benchmark.",
+          "solution": "def selisih_benchmark(acc_bench, acc_prod):\n    if not acc_prod:\n        return None\n    return round(acc_bench - sum(acc_prod) / len(acc_prod), 3)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-02-2-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `biaya_komputasi(latih, per_req, volume, bulan)` yang mengembalikan `latih + per_req * volume * bulan`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def biaya_komputasi(latih, per_req, volume, bulan):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "biaya_komputasi(100, 2, 10, 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert biaya_komputasi(100, 2, 10, 3) == 160"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "biaya_komputasi(0, 1, 0, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert biaya_komputasi(0, 1, 0, 5) == 0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "biaya_komputasi(50, 0, 100, 12)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert biaya_komputasi(50, 0, 100, 12) == 50"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "biaya_komputasi(10, 0.5, 100, 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert biaya_komputasi(10, 0.5, 100, 2) == 110.0"
+              }
+            ]
+          },
+          "hint": "Biaya total adalah biaya pelatihan ditambah biaya melayani selama semua bulan.",
+          "solution": "def biaya_komputasi(latih, per_req, volume, bulan):\n    return latih + per_req * volume * bulan",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-02-2-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `pasangkan_lag(x, y, k)` yang mengembalikan daftar pasangan `(x[i], y[i + k])` untuk semua `i` yang `i + k` masih berada di dalam `y`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def pasangkan_lag(x, y, k):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "pasangkan_lag([1, 2, 3], [4, 5, 6], 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pasangkan_lag([1, 2, 3], [4, 5, 6], 1) == [(1, 5), (2, 6)]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "pasangkan_lag([1], [2], 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pasangkan_lag([1], [2], 5) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "pasangkan_lag([1, 2], [3, 4], 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pasangkan_lag([1, 2], [3, 4], 0) == [(1, 3), (2, 4)]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "pasangkan_lag([], [1], 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pasangkan_lag([], [1], 0) == []"
+              }
+            ]
+          },
+          "hint": "Telusuri indeks dan lewati yang melewati panjang `y`.",
+          "solution": "def pasangkan_lag(x, y, k):\n    return [(x[i], y[i + k]) for i in range(len(x)) if i + k < len(y)]",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-02-2-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `data_berlabel(waktu, sekarang, tunda)` yang mengembalikan daftar indeks `i` dengan `waktu[i] <= sekarang - tunda`, berurutan menaik.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def data_berlabel(waktu, sekarang, tunda):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "data_berlabel([1, 5, 9], 10, 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert data_berlabel([1, 5, 9], 10, 3) == [0, 1]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "data_berlabel([], 10, 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert data_berlabel([], 10, 3) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "data_berlabel([10], 10, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert data_berlabel([10], 10, 0) == [0]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "data_berlabel([8, 9], 10, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert data_berlabel([8, 9], 10, 5) == []"
+              }
+            ]
+          },
+          "hint": "Hanya data yang cukup tua yang labelnya sudah tersedia.",
+          "solution": "def data_berlabel(waktu, sekarang, tunda):\n    return [i for i, w in enumerate(waktu) if w <= sekarang - tunda]",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang ditunjukkan penurunan akurasi mingguan pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Model beku menurun ketika data bergeser",
+              "description": ""
+            },
+            {
+              "label": "Model membaik seiring waktu",
+              "description": ""
+            },
+            {
+              "label": "Benchmark salah",
+              "description": ""
+            },
+            {
+              "label": "Data produksi tidak berarti",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bergeser.",
+          "explanation": "Akurasi turun dari sekitar nol koma tujuh enam menjadi sekitar nol koma lima dua dalam dua puluh minggu."
+        },
+        {
+          "q": "Kapan biaya melayani mendominasi biaya total?",
+          "code": null,
+          "options": [
+            {
+              "label": "Pada volume permintaan besar",
+              "description": ""
+            },
+            {
+              "label": "Pada volume kecil",
+              "description": ""
+            },
+            {
+              "label": "Saat model sangat sederhana",
+              "description": ""
+            },
+            {
+              "label": "Tidak pernah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Volume.",
+          "explanation": "Pada seratus juta permintaan porsi layanan sekitar sembilan puluh tujuh persen untuk model kecil."
+        },
+        {
+          "q": "Mengapa model yang dilatih dengan fitur segar bisa mengecewakan saat layanan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Fitur saat layanan terlambat sehingga informasinya berkurang",
+              "description": ""
+            },
+            {
+              "label": "Model lupa cara belajar",
+              "description": ""
+            },
+            {
+              "label": "Data uji salah",
+              "description": ""
+            },
+            {
+              "label": "Biaya terlalu murah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Terlambat.",
+          "explanation": "AUC turun dari sekitar nol koma delapan empat nol tiga ke nol koma lima enam sembilan tiga pada keterlambatan empat belas langkah."
+        },
+        {
+          "q": "Apa akibat keterlambatan label yang panjang?",
+          "code": null,
+          "options": [
+            {
+              "label": "Model belajar dari dunia yang sudah lewat",
+              "description": ""
+            },
+            {
+              "label": "Model menjadi lebih cepat",
+              "description": ""
+            },
+            {
+              "label": "Data latih bertambah",
+              "description": ""
+            },
+            {
+              "label": "Label menjadi benar",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Segar.",
+          "explanation": "Dengan keterlambatan dua belas minggu akurasi turun ke sekitar nol koma tujuh delapan enam."
+        },
+        {
+          "q": "Apa cara sederhana menutup jarak antara uji dan layanan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Merekam fitur persis seperti yang dilihat model saat melayani",
+              "description": ""
+            },
+            {
+              "label": "Menambah jumlah fitur",
+              "description": ""
+            },
+            {
+              "label": "Mengganti model",
+              "description": ""
+            },
+            {
+              "label": "Menghapus keterlambatan",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Rekam.",
+          "explanation": "Rekaman itu bisa dipakai untuk evaluasi dan pelatihan berikutnya."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menganggap angka benchmark berlaku selamanya di produksi. Lebih baik: Ukur akurasi pada data produksi secara berkala dan pantau pergeseran.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menganggap angka benchmark berlaku selamanya di produksi.",
+          "fix": "Ukur akurasi pada data produksi secara berkala dan pantau pergeseran."
+        },
+        {
+          "mistake": "Memilih model dari volume percobaan.",
+          "fix": "Hitung biaya total pada volume yang diharapkan."
+        },
+        {
+          "mistake": "Mengevaluasi dengan fitur segar padahal layanan memakai fitur terlambat.",
+          "fix": "Rekam fitur persis seperti yang dilihat model saat melayani."
+        }
+      ],
+      "summary": [
+        "Data produksi bergeser sedangkan benchmark statis, sehingga model beku menurun.",
+        "Biaya melayani berulang dan mendominasi pada volume besar.",
+        "Keterlambatan fitur dan label menurunkan kinerja menurut kecepatan perubahan pola.",
+        "Evaluasi harus memakai kondisi layanan, termasuk keterlambatan fitur."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Data dan komputasi: benchmark statis lawan produksi yang bergeser"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih satu model boosting, mencetak akurasinya pada benchmark statis, lalu mengevaluasinya pada data produksi mingguan yang sinyal utamanya bergeser dan melemah seiring waktu."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000)\nXb, yb = buat_tiket(2, 8000)\nm = GradientBoostingClassifier(random_state=0).fit(Xtr, ytr)\nprint(\"benchmark statis akurasi\", round(float((m.predict(Xb) == yb).mean()), 4))\nfor minggu in (0, 4, 8, 12, 16, 20):\n    geser = 0.12 * minggu\n    kuat = max(0.5, 1.5 - 0.04 * minggu)\n    Xp, yp = buat_tiket(100 + minggu, 8000, geser=geser, kuat_a=kuat, dasar=-1.0 - 0.05 * minggu)\n    print(\"minggu\", minggu, \"geser sinyal\", round(geser, 2), \"kekuatan\", round(kuat, 2), \"akurasi produksi\", round(float((m.predict(Xp) == yp).mean()), 4), \"porsi positif\", round(float(yp.mean()), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode menghitung biaya total dua belas bulan untuk tiga model dengan biaya pelatihan dan biaya per permintaan yang berbeda, menurut empat volume permintaan per bulan, dan mencetak porsi biaya yang berasal dari melayani."
+          },
+          {
+            "type": "code",
+            "source": "latih = {\"regresi logistik\": 2e6, \"boosting kecil\": 15e6, \"model besar\": 400e6}\nper_req = {\"regresi logistik\": 0.05, \"boosting kecil\": 0.4, \"model besar\": 6.0}\nprint(\"biaya total dua belas bulan dalam juta rupiah menurut volume permintaan per bulan\")\nfor vol in (1e5, 1e6, 1e7, 1e8):\n    baris = []\n    for nama in latih:\n        total = latih[nama] + per_req[nama] * vol * 12\n        baris.append(nama + \" \" + str(round(total / 1e6, 1)))\n    inf_share = [round(per_req[n] * vol * 12 / (latih[n] + per_req[n] * vol * 12), 3) for n in latih]\n    print(\"volume\", int(vol), \"; \".join(baris), \"porsi biaya layanan\", inf_share)"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat sinyal berautokorelasi tinggi dan hasil yang bergantung pada nilai sinyal terkini. Kode melatih regresi logistik dengan fitur yang terlambat nol sampai tiga puluh langkah, dan mencetak AUC pada data uji."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nr = np.random.default_rng(5)\nT = 4000\ns = np.zeros(T)\nfor t in range(1, T):\n    s[t] = 0.9 * s[t - 1] + r.normal(0, 0.5)\ny = (r.random(T) < sig(1.5 * s - 0.3)).astype(int)\nprint(\"sinyal berautokorelasi tinggi, hasil bergantung pada nilai sinyal terkini; fitur telat k langkah\")\nfor k in (0, 1, 3, 7, 14, 30):\n    x = s[: T - k] if k else s\n    yy = y[k:] if k else y\n    m = LogisticRegression(max_iter=1000).fit(x[:2000].reshape(-1, 1), yy[:2000])\n    p = m.predict_proba(x[2000:].reshape(-1, 1))[:, 1]\n    print(\"keterlambatan\", k, \"AUC\", round(float(roc_auc_score(yy[2000:], p)), 4))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat empat puluh minggu tiket dengan pola yang melemah perlahan. Untuk lima nilai keterlambatan label, kode melatih regresi logistik pada delapan minggu data berlabel terbaru yang tersedia, dan mencetak akurasi rata rata pada minggu tiga puluh sampai tiga puluh sembilan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\ndef minggu(k, n=3000):\n    return buat_tiket(700 + k, n, kuat_a=max(0.3, 1.5 - 0.06 * k), dasar=-1.0 - 0.03 * k)\nW = [minggu(k) for k in range(40)]\nprint(\"model dilatih pada data berlabel; label baru tersedia sesudah tunda minggu; diuji pada minggu tiga puluh sampai tiga puluh sembilan\")\nfor tunda in (0, 2, 4, 8, 12):\n    akhir = 30 - tunda\n    X = np.vstack([W[j][0] for j in range(max(akhir - 8, 0), akhir)])\n    y = np.concatenate([W[j][1] for j in range(max(akhir - 8, 0), akhir)])\n    m = LogisticRegression(max_iter=1000).fit(X, y)\n    acc = np.mean([(m.predict(W[j][0]) == W[j][1]).mean() for j in range(30, 40)])\n    print(\"tunda label\", tunda, \"minggu, data latih sampai minggu\", akhir, \"akurasi\", round(float(acc), 4))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H1-02-3",
+      "title": "Keadilan, interpretabilitas, dan kesiapan produksi",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Mengukur perbedaan kinerja dan perbedaan keputusan antar kelompok pada model yang sama",
+        "Membandingkan penjelasan global dan lokal dari model sederhana dan model kompleks",
+        "Menjalankan uji perilaku sederhana untuk invarians dan arah dampak",
+        "Menyusun skor kesiapan produksi berbobot dan membaca butir yang belum ada"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Hal yang jarang ada di benchmark",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Hal yang jarang ada di benchmark\n\nBenchmark riset jarang menanyakan apakah model memperlakukan kelompok pengguna secara berbeda, apakah keputusannya dapat dijelaskan, atau apakah perilakunya masuk akal pada masukan yang tidak terduga. Produksi menanyakan semuanya, karena kesalahan berdampak pada orang nyata dan harus dapat dipertanggungjawabkan. Pelajaran ini memberi alat ukur sederhana untuk ketiganya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kinerja per kelompok\n\nSatu angka rata rata dapat menyembunyikan perbedaan antar kelompok. Model yang dilatih pada data campuran sering paling baik pada kelompok yang paling banyak dan paling bersih datanya. Perbedaan itu terlihat bila kita menghitung metrik terpisah per kelompok, termasuk TPR, yaitu bagian kasus positif yang tertangkap, dan FPR, yaitu bagian kasus negatif yang salah ditandai."
+            },
+            {
+              "type": "code_example",
+              "filename": "kinerja_per_kelompok.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nr = np.random.default_rng(9)\nn = 40000\ng = (r.random(n) < 0.5).astype(int)\na = r.normal(0, 1, n) + 0.4 * g\nnoise = np.where(g == 1, 1.0, 0.6)\nb = r.normal(0, 1, n)\ny = (r.random(n) < sig(-1.0 + 1.2 * a + 0.5 * b)).astype(int)\nx1 = a + r.normal(0, noise)\nX = np.column_stack([x1, b])\nidx = np.arange(n) < 20000\nm = LogisticRegression(max_iter=1000).fit(X[idx], y[idx])\np = m.predict_proba(X[~idx])[:, 1]\nyt, gt = y[~idx], g[~idx]\nprint(\"dua wilayah, wilayah satu memiliki porsi positif lebih tinggi dan fitur lebih berisik\")\nfor nama, gg in ((\"wilayah nol\", 0), (\"wilayah satu\", 1)):\n    mk = gt == gg\n    pred = p[mk] >= 0.5\n    tpr = (pred & (yt[mk] == 1)).sum() / (yt[mk] == 1).sum()\n    fpr = (pred & (yt[mk] == 0)).sum() / (yt[mk] == 0).sum()\n    print(nama, \"porsi positif\", round(float(yt[mk].mean()), 3), \"porsi ditandai\", round(float(pred.mean()), 3), \"TPR\", round(float(tpr), 3), \"FPR\", round(float(fpr), 3), \"AUC\", round(float(roc_auc_score(yt[mk], p[mk])), 3))",
+              "expected_output_note": "dua wilayah, wilayah satu memiliki porsi positif lebih tinggi dan fitur lebih berisik\nwilayah nol porsi positif 0.319 porsi ditandai 0.177 TPR 0.363 FPR 0.09 AUC 0.756\nwilayah satu porsi positif 0.407 porsi ditandai 0.293 TPR 0.46 FPR 0.179 AUC 0.722",
+              "explanation": "Kode membuat dua wilayah dengan porsi positif berbeda dan fitur utama yang lebih berisik di wilayah kedua, melatih satu regresi logistik, lalu menghitung porsi ditandai, TPR, FPR, dan AUC per wilayah pada data uji."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca perbedaan wilayah\n\nWilayah nol memiliki porsi positif sekitar nol koma tiga satu sembilan dan wilayah satu sekitar nol koma empat nol tujuh. Model menandai sekitar nol koma satu tujuh tujuh kasus di wilayah nol dan sekitar nol koma dua sembilan tiga di wilayah satu. TPR sekitar nol koma tiga enam tiga lawan nol koma empat enam, FPR sekitar nol koma nol sembilan lawan nol koma satu tujuh sembilan, dan AUC sekitar nol koma tujuh lima enam lawan nol koma tujuh dua dua."
+            },
+            {
+              "type": "text",
+              "markdown": "## Apa artinya\n\nWilayah satu lebih banyak ditandai, dan lebih banyak salah ditandai. Selisih FPR sekitar sembilan poin berarti pelanggan yang tidak bermasalah di wilayah satu dua kali lebih sering terkena tindakan. Sebagian selisih ini wajar karena porsi positifnya memang lebih tinggi, dan sebagian berasal dari fitur yang lebih berisik. Model memisahkan keduanya tidak otomatis, manusia yang harus menilai."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memilih ukuran keadilan\n\nUkuran keadilan yang berbeda dapat tidak sejalan. Paritas demografis menuntut porsi ditandai sama antar kelompok, sedangkan kesetaraan peluang menuntut TPR sama. Kedua ukuran tidak bisa dipenuhi bersamaan bila porsi positif berbeda. Memilih ukuran adalah keputusan nilai yang harus ditulis dan disetujui pemangku kepentingan, bukan keputusan teknis."
+            },
+            {
+              "type": "text",
+              "markdown": "## Interpretabilitas\n\nPemangku kepentingan sering menuntut penjelasan: mengapa tiket ini ditandai mendesak. Penjelasan global menunjukkan sinyal mana yang paling berpengaruh secara umum. Penjelasan lokal menunjukkan sinyal mana yang menggerakkan satu keputusan. Model sederhana memberi keduanya hampir gratis, sedangkan model kompleks membutuhkan teknik tambahan."
+            },
+            {
+              "type": "code_example",
+              "filename": "penjelasan_model.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000)\nXte, yte = buat_tiket(2, 8000)\nlr = LogisticRegression(max_iter=1000).fit(Xtr, ytr)\ngb = GradientBoostingClassifier(random_state=0).fit(Xtr, ytr)\nprint(\"koefisien regresi logistik untuk tiga sinyal\", [round(float(c), 3) for c in lr.coef_[0]])\nr = np.random.default_rng(1)\ndef perm(m, baseline):\n    out = []\n    for j in range(3):\n        d = []\n        for k in range(10):\n            X2 = Xte.copy()\n            X2[:, j] = r.permutation(X2[:, j])\n            d.append(baseline - roc_auc_score(yte, m.predict_proba(X2)[:, 1]))\n        out.append(round(float(np.mean(d)), 4))\n    return out\nprint(\"kepentingan permutasi, penurunan AUC: logistik\", perm(lr, roc_auc_score(yte, lr.predict_proba(Xte)[:, 1])), \"boosting\", perm(gb, roc_auc_score(yte, gb.predict_proba(Xte)[:, 1])))\nx = np.array([[1.8, 0.9, 0.7]])\nkontrib = lr.coef_[0] * x[0]\nprint(\"satu tiket\", x[0].tolist(), \"kontribusi logit per sinyal\", [round(float(c), 3) for c in kontrib], \"peluang logistik\", round(float(lr.predict_proba(x)[0, 1]), 3), \"peluang boosting\", round(float(gb.predict_proba(x)[0, 1]), 3))",
+              "expected_output_note": "koefisien regresi logistik untuk tiga sinyal [1.359, 0.394, 0.324]\nkepentingan permutasi, penurunan AUC: logistik [0.2783, 0.0244, 0.0165] boosting [0.2683, 0.0546, 0.0412]\nsatu tiket [1.8, 0.9, 0.7] kontribusi logit per sinyal [2.446, 0.355, 0.227] peluang logistik 0.917 peluang boosting 0.939",
+              "explanation": "Kode melatih regresi logistik dan boosting pada data tiket, mencetak koefisien logistik, kepentingan permutasi sebagai penurunan AUC untuk kedua model, dan kontribusi tiap sinyal pada logit untuk satu tiket."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang ditunjukkan selisih FPR antar wilayah pada contoh?",
+            "options": [
+              "Pelanggan tak bermasalah di satu wilayah lebih sering terkena tindakan",
+              "Model sempurna"
+            ],
+            "answer_index": 0,
+            "explanation": "FPR sekitar nol koma satu tujuh sembilan lawan nol koma nol sembilan.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca penjelasan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca penjelasan\n\nKoefisien logistik untuk sinyal pertama sekitar satu koma tiga lima sembilan, untuk sinyal kedua sekitar nol koma tiga sembilan empat, dan untuk sinyal ketiga sekitar nol koma tiga dua empat. Kepentingan permutasi menunjukkan sinyal pertama jauh paling berpengaruh pada kedua model, dengan penurunan AUC sekitar nol koma dua tujuh delapan tiga dan nol koma dua enam delapan tiga. Sinyal lain berpengaruh kecil, dan boosting memberi bobot sedikit lebih besar pada keduanya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Penjelasan satu tiket\n\nUntuk satu tiket dengan nilai sinyal tinggi, kontribusi pada logit adalah sekitar dua koma empat empat enam dari sinyal pertama, nol koma tiga lima lima dari kedua, dan nol koma dua dua tujuh dari ketiga. Peluangnya sekitar nol koma sembilan satu tujuh menurut logistik dan nol koma sembilan tiga sembilan menurut boosting. Kalimat penjelasannya mudah: tiket ditandai terutama karena sinyal pertamanya tinggi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Hati hati dengan penjelasan\n\nPenjelasan dari model sederhana adalah penjelasan model itu sendiri, bukan penjelasan dunia. Koefisien menunjukkan apa yang dipakai model, bukan penyebab hasil. Mengatakan sinyal pertama menyebabkan tiket mendesak adalah klaim kausal yang tidak dijamin oleh angka ini, dan perlu data percobaan atau desain lain untuk mendukungnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Uji perilaku\n\nKesiapan produksi juga mencakup apakah model berperilaku masuk akal. Dua uji sederhana: uji invarians, yaitu gangguan kecil pada sinyal yang tidak relevan tidak boleh mengubah keputusan banyak, dan uji arah, yaitu menaikkan sinyal yang diketahui meningkatkan risiko tidak boleh menurunkan peluang."
+            },
+            {
+              "type": "code_example",
+              "filename": "uji_perilaku.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000)\nlr = LogisticRegression(max_iter=1000).fit(Xtr, ytr)\ngb = GradientBoostingClassifier(random_state=0).fit(Xtr, ytr)\nr = np.random.default_rng(2)\nXu, _ = buat_tiket(5, 3000)\nprint(\"uji perilaku pada tiga ribu tiket baru\")\nfor nama, m in ((\"logistik\", lr), (\"boosting\", gb)):\n    base = m.predict_proba(Xu)[:, 1]\n    inv = Xu.copy()\n    inv[:, 2] = inv[:, 2] + r.normal(0, 0.05, len(inv))\n    d_inv = np.abs(m.predict_proba(inv)[:, 1] - base)\n    naik = Xu.copy()\n    naik[:, 0] = naik[:, 0] + 0.5\n    turun = (m.predict_proba(naik)[:, 1] < base - 1e-9).mean()\n    mon = 0\n    grid = np.linspace(-3, 3, 61)\n    for i in range(100):\n        X1 = np.tile(Xu[i], (61, 1))\n        X1[:, 0] = grid\n        pr = m.predict_proba(X1)[:, 1]\n        mon += int((np.diff(pr) < -1e-9).any())\n    print(nama, \"perubahan peluang maksimum saat sinyal ketiga diganggu kecil\", round(float(d_inv.max()), 4), \"rata rata\", round(float(d_inv.mean()), 4), \"porsi turun saat sinyal pertama naik\", round(float(turun), 4), \"kurva tidak monoton dari seratus tiket\", mon)",
+              "expected_output_note": "uji perilaku pada tiga ribu tiket baru\nlogistik perubahan peluang maksimum saat sinyal ketiga diganggu kecil 0.0146 rata rata 0.0022 porsi turun saat sinyal pertama naik 0.0 kurva tidak monoton dari seratus tiket 0\nboosting perubahan peluang maksimum saat sinyal ketiga diganggu kecil 0.2821 rata rata 0.0047 porsi turun saat sinyal pertama naik 0.0183 kurva tidak monoton dari seratus tiket 100",
+              "explanation": "Kode melatih regresi logistik dan boosting, lalu pada tiga ribu tiket baru mengganggu sinyal ketiga dengan derau kecil, menaikkan sinyal pertama, dan memeriksa monotonisitas kurva peluang terhadap sinyal pertama pada seratus tiket."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca uji perilaku\n\nPada regresi logistik, gangguan kecil mengubah peluang paling banyak sekitar nol koma nol satu empat enam, tidak ada peluang yang turun saat sinyal pertama naik, dan tidak ada kurva yang tidak monoton. Pada boosting, gangguan kecil bisa mengubah peluang sampai sekitar nol koma dua delapan dua satu pada satu tiket, sekitar dua persen tiket turun saat sinyal naik, dan kurva seratus tiket semuanya tidak monoton."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menafsirkan uji\n\nHasil ini tidak berarti boosting buruk. Kurva tidak monoton pada skala halus sering hanya anak tangga pohon, dan perubahan besar pada satu tiket muncul karena tiket itu berada dekat batas pemisahan. Tetapi bila aturan bisnis menuntut monotonisitas, misalnya peluang tidak boleh turun saat risiko naik, model sederhana atau kendala monotonik lebih aman."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa dua ukuran keadilan tidak bisa dipenuhi bersamaan?",
+            "options": [
+              "Ukuran itu sama",
+              "Porsi positif antar kelompok berbeda"
+            ],
+            "answer_index": 1,
+            "explanation": "Paritas demografis dan kesetaraan peluang menuntut hal yang berbeda ketika porsi positif berbeda.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Skor kesiapan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Skor kesiapan\n\nDaftar periksa kesiapan produksi merangkum hal hal di atas: pemantauan masukan, jalur kembali ke versi lama, anggaran latensi, kontrak data, pemeriksaan keadilan, penjelasan, pemilik yang bertanggung jawab, dan rencana latih ulang. Butir berbeda bobot, dan butir berbobot tertinggi tidak boleh kosong sebelum rilis."
+            },
+            {
+              "type": "code_example",
+              "filename": "skor_kesiapan.py",
+              "runnable": true,
+              "code": "BOBOT = {\"pemantauan sebaran masukan\": 3, \"jalur kembali ke versi lama\": 3, \"anggaran latensi tertulis\": 2, \"kontrak data dengan penyedia\": 2, \"pemeriksaan keadilan antar kelompok\": 2, \"penjelasan untuk keputusan penting\": 1, \"pemilik yang bertanggung jawab\": 3, \"rencana latih ulang\": 2}\ncalon = {\n    \"model tiket mendesak\": {\"pemantauan sebaran masukan\": 1, \"jalur kembali ke versi lama\": 1, \"anggaran latensi tertulis\": 1, \"kontrak data dengan penyedia\": 0, \"pemeriksaan keadilan antar kelompok\": 0, \"penjelasan untuk keputusan penting\": 1, \"pemilik yang bertanggung jawab\": 1, \"rencana latih ulang\": 0},\n    \"model prakiraan permintaan\": {\"pemantauan sebaran masukan\": 1, \"jalur kembali ke versi lama\": 1, \"anggaran latensi tertulis\": 0, \"kontrak data dengan penyedia\": 1, \"pemeriksaan keadilan antar kelompok\": 0, \"penjelasan untuk keputusan penting\": 0, \"pemilik yang bertanggung jawab\": 1, \"rencana latih ulang\": 1},\n    \"prototipe notebook riset\": {k: 0 for k in BOBOT},\n}\ntotal = sum(BOBOT.values())\nprint(\"delapan butir berbobot, total bobot\", total)\nfor nama, c in calon.items():\n    skor = sum(BOBOT[k] * v for k, v in c.items())\n    kosong = [k for k, v in c.items() if v == 0 and BOBOT[k] >= 3]\n    print(nama, \"skor\", skor, \"persen\", round(100 * skor / total, 1), \"butir bobot tiga yang belum ada\", kosong)",
+              "expected_output_note": "delapan butir berbobot, total bobot 18\nmodel tiket mendesak skor 12 persen 66.7 butir bobot tiga yang belum ada []\nmodel prakiraan permintaan skor 13 persen 72.2 butir bobot tiga yang belum ada []\nprototipe notebook riset skor 0 persen 0.0 butir bobot tiga yang belum ada ['pemantauan sebaran masukan', 'jalur kembali ke versi lama', 'pemilik yang bertanggung jawab']",
+              "explanation": "Kode memberi bobot pada delapan butir kesiapan, menghitung skor tiga calon sistem, dan mencetak butir berbobot tiga yang belum ada."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca skor\n\nTotal bobot delapan belas. Model tiket mendesak mendapat sekitar enam puluh enam koma tujuh persen, dengan semua butir berbobot tiga sudah ada. Model prakiraan permintaan mendapat sekitar tujuh puluh dua koma dua persen. Prototipe notebook riset mendapat nol, dan tiga butir berbobot tiga belum ada: pemantauan masukan, jalur kembali, dan pemilik."
+            },
+            {
+              "type": "text",
+              "markdown": "## Bobot adalah keputusan\n\nBobot dan batas skor di sini hanya contoh. Setiap organisasi memiliki risiko berbeda, dan bobot sebaiknya mencerminkan akibat kegagalan, bukan selera tim. Yang penting adalah daftar itu tertulis, dinilai oleh orang selain pembuat model, dan hasilnya menentukan apakah rilis berlanjut."
+            },
+            {
+              "type": "text",
+              "markdown": "## Siapa yang menilai\n\nPenilaian kesiapan sebaiknya tidak hanya dilakukan oleh pembuat model. Orang yang membuat model cenderung menilai dirinya terlalu ringan, bukan karena tidak jujur, tetapi karena mereka tahu cara kerjanya dan lupa bahwa orang lain tidak. Pemeriksa dari luar tim, entah dari operasi, keamanan, atau hukum, menangkap hal yang luput dari pembuat model."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Dua wilayah dan perbedaan derau saya rancang, uji perilaku hanya mencakup dua pemeriksaan sederhana, dan skor kesiapan memakai bobot yang saya pilih sendiri. Penilaian keadilan pada sistem nyata memerlukan konteks hukum dan sosial yang tidak dapat diwakili tiga angka."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: melaporkan hanya rata rata tanpa melihat per kelompok; menafsirkan koefisien sebagai sebab; tidak menguji perilaku pada masukan yang tidak terduga; dan merilis tanpa pemilik, pemantauan, dan jalur kembali."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nKinerja dan keputusan perlu dihitung per kelompok, penjelasan model sederhana lebih mudah tetapi tidak kausal, uji perilaku menangkap tingkah laku aneh, dan skor kesiapan tertulis dengan butir wajib mencegah rilis sembrono."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa batas penjelasan dari koefisien regresi logistik?",
+            "options": [
+              "Ia menjelaskan model, bukan penyebab di dunia",
+              "Ia selalu salah"
+            ],
+            "answer_index": 0,
+            "explanation": "Klaim sebab memerlukan percobaan atau desain kausal lain.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H1-02-3-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `selisih_tpr(y, p, grup)` untuk `grup` bernilai `\"a\"` atau `\"b\"`.",
+          "note": "TPR kelompok adalah rata rata `p` di antara posisi dengan `y == 1` pada kelompok itu. Kembalikan TPR kelompok a dikurangi TPR kelompok b, dibulatkan tiga desimal, atau `None` bila salah satu kelompok tidak punya kasus positif.",
+          "filename": "solution.py",
+          "starter_code": "def selisih_tpr(y, p, grup):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "selisih_tpr([1, 1, 1, 0], [1, 0, 1, 1], [\"a\",...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_tpr([1, 1, 1, 0], [1, 0, 1, 1], [\"a\", \"a\", \"b\", \"b\"]) == -0.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "selisih_tpr([1], [1], [\"a\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_tpr([1], [1], [\"a\"]) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "selisih_tpr([1, 1], [1, 1], [\"a\", \"b\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_tpr([1, 1], [1, 1], [\"a\", \"b\"]) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "selisih_tpr([1, 1], [1, 0], [\"a\", \"b\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_tpr([1, 1], [1, 0], [\"a\", \"b\"]) == 1.0"
+              }
+            ]
+          },
+          "hint": "Hitung TPR tiap kelompok dari kasus positifnya saja.",
+          "solution": "def selisih_tpr(y, p, grup):\n    def tpr(g):\n        pos = [b for a, b, k in zip(y, p, grup) if k == g and a == 1]\n        if not pos:\n            return None\n        return sum(pos) / len(pos)\n    a, b = tpr(\"a\"), tpr(\"b\")\n    if a is None or b is None:\n        return None\n    return round(a - b, 3)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-02-3-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `gap_paritas(p, grup)` yang mengembalikan rata rata `p` pada kelompok `\"a\"` dikurangi rata rata `p` pada kelompok `\"b\"`, dibulatkan tiga desimal, atau `None` bila salah satu kelompok kosong.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def gap_paritas(p, grup):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "gap_paritas([1, 0, 1, 1], [\"a\", \"a\", \"b\", \"b\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert gap_paritas([1, 0, 1, 1], [\"a\", \"a\", \"b\", \"b\"]) == -0.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "gap_paritas([1], [\"a\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert gap_paritas([1], [\"a\"]) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "gap_paritas([1, 1], [\"a\", \"b\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert gap_paritas([1, 1], [\"a\", \"b\"]) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "gap_paritas([1, 0, 0], [\"a\", \"b\", \"b\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert gap_paritas([1, 0, 0], [\"a\", \"b\", \"b\"]) == 1.0"
+              }
+            ]
+          },
+          "hint": "Hitung porsi ditandai tiap kelompok lalu kurangkan.",
+          "solution": "def gap_paritas(p, grup):\n    def laju(g):\n        v = [a for a, k in zip(p, grup) if k == g]\n        if not v:\n            return None\n        return sum(v) / len(v)\n    a, b = laju(\"a\"), laju(\"b\")\n    if a is None or b is None:\n        return None\n    return round(a - b, 3)",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-02-3-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `uji_invarian(fungsi, x, idx, nilai_baru)` yang membuat salinan `x` dengan `x[idx] = nilai_baru` dan mengembalikan `True` bila selisih mutlak `fungsi(x)` dan `fungsi(salinan)` kurang dari `1e-9`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def uji_invarian(fungsi, x, idx, nilai_baru):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "uji_invarian(lambda v: v[0] * 2, [1, 2], 1, 9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert uji_invarian(lambda v: v[0] * 2, [1, 2], 1, 9) is True"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "uji_invarian(lambda v: sum(v), [1, 2], 1, 9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert uji_invarian(lambda v: sum(v), [1, 2], 1, 9) is False"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "uji_invarian(lambda v: 5, [1], 0, 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert uji_invarian(lambda v: 5, [1], 0, 3) is True"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "uji_invarian(lambda v: v[0], [1, 2], 0, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert uji_invarian(lambda v: v[0], [1, 2], 0, 1) is True"
+              }
+            ]
+          },
+          "hint": "Salin daftar sebelum mengubah indeks yang diuji.",
+          "solution": "def uji_invarian(fungsi, x, idx, nilai_baru):\n    y = list(x)\n    y[idx] = nilai_baru\n    return abs(fungsi(x) - fungsi(y)) < 1e-9",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-02-3-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `skor_kesiapan(centang, bobot)` yang menerima kamus `centang` butir ke boolean dan kamus `bobot` butir ke bobot.",
+          "note": "Kembalikan `100 * jumlah bobot butir yang dicentang / total bobot` dibulatkan satu desimal, atau `None` bila total bobot nol.",
+          "filename": "solution.py",
+          "starter_code": "def skor_kesiapan(centang, bobot):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "skor_kesiapan({\"a\": True, \"b\": False}, {\"a\": ...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert skor_kesiapan({\"a\": True, \"b\": False}, {\"a\": 3, \"b\": 1}) == 75.0"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "skor_kesiapan({}, {})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert skor_kesiapan({}, {}) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "skor_kesiapan({\"a\": False}, {\"a\": 2})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert skor_kesiapan({\"a\": False}, {\"a\": 2}) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "skor_kesiapan({\"a\": True, \"b\": True}, {\"a\": 1...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert skor_kesiapan({\"a\": True, \"b\": True}, {\"a\": 1, \"b\": 2}) == 100.0"
+              }
+            ]
+          },
+          "hint": "Jumlahkan bobot butir yang dicentang dan bagi dengan total bobot.",
+          "solution": "def skor_kesiapan(centang, bobot):\n    total = sum(bobot.values())\n    if total == 0:\n        return None\n    ok = sum(bobot[k] for k, v in centang.items() if v and k in bobot)\n    return round(100 * ok / total, 1)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang ditunjukkan selisih FPR antar wilayah pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Pelanggan tak bermasalah di satu wilayah lebih sering terkena tindakan",
+              "description": ""
+            },
+            {
+              "label": "Model sempurna",
+              "description": ""
+            },
+            {
+              "label": "Data hilang",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada selisih",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "FPR.",
+          "explanation": "FPR sekitar nol koma satu tujuh sembilan lawan nol koma nol sembilan."
+        },
+        {
+          "q": "Mengapa dua ukuran keadilan tidak bisa dipenuhi bersamaan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Porsi positif antar kelompok berbeda",
+              "description": ""
+            },
+            {
+              "label": "Ukuran itu sama",
+              "description": ""
+            },
+            {
+              "label": "Model terlalu kecil",
+              "description": ""
+            },
+            {
+              "label": "Data tidak ada",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Porsi.",
+          "explanation": "Paritas demografis dan kesetaraan peluang menuntut hal yang berbeda ketika porsi positif berbeda."
+        },
+        {
+          "q": "Apa batas penjelasan dari koefisien regresi logistik?",
+          "code": null,
+          "options": [
+            {
+              "label": "Ia menjelaskan model, bukan penyebab di dunia",
+              "description": ""
+            },
+            {
+              "label": "Ia selalu salah",
+              "description": ""
+            },
+            {
+              "label": "Ia hanya untuk boosting",
+              "description": ""
+            },
+            {
+              "label": "Ia tidak bisa dihitung",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Kausal.",
+          "explanation": "Klaim sebab memerlukan percobaan atau desain kausal lain."
+        },
+        {
+          "q": "Apa yang ditunjukkan uji perilaku pada boosting?",
+          "code": null,
+          "options": [
+            {
+              "label": "Kurva tidak monoton dan perubahan besar pada beberapa tiket",
+              "description": ""
+            },
+            {
+              "label": "Model selalu benar",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada perubahan",
+              "description": ""
+            },
+            {
+              "label": "Kurva halus",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Anak tangga.",
+          "explanation": "Seratus dari seratus kurva tidak monoton dan perubahan maksimum sekitar nol koma dua delapan."
+        },
+        {
+          "q": "Mengapa butir berbobot tertinggi tidak boleh kosong sebelum rilis?",
+          "code": null,
+          "options": [
+            {
+              "label": "Kegagalannya paling berbahaya",
+              "description": ""
+            },
+            {
+              "label": "Itu hanya aturan administrasi",
+              "description": ""
+            },
+            {
+              "label": "Bobot tidak penting",
+              "description": ""
+            },
+            {
+              "label": "Nilai tidak berpengaruh",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Wajib.",
+          "explanation": "Prototipe riset tidak punya pemantauan, jalur kembali, dan pemilik."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Melaporkan hanya rata rata tanpa melihat kinerja per kelompok. Lebih baik: Hitung TPR, FPR, dan porsi ditandai terpisah per kelompok.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Melaporkan hanya rata rata tanpa melihat kinerja per kelompok.",
+          "fix": "Hitung TPR, FPR, dan porsi ditandai terpisah per kelompok."
+        },
+        {
+          "mistake": "Menafsirkan koefisien model sebagai penyebab.",
+          "fix": "Perlakukan koefisien sebagai penjelasan model, dan gunakan desain kausal untuk klaim sebab."
+        },
+        {
+          "mistake": "Merilis tanpa pemilik, pemantauan, dan jalur kembali.",
+          "fix": "Pakai daftar kesiapan tertulis dengan butir wajib."
+        }
+      ],
+      "summary": [
+        "Kinerja dan keputusan perlu dihitung per kelompok, bukan hanya rata rata.",
+        "Penjelasan model sederhana lebih mudah tetapi bukan klaim sebab.",
+        "Uji perilaku menangkap tingkah laku aneh pada masukan yang tidak terduga.",
+        "Skor kesiapan tertulis dengan butir wajib mencegah rilis sembrono."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Keadilan, interpretabilitas, dan kesiapan produksi"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat dua wilayah dengan porsi positif berbeda dan fitur utama yang lebih berisik di wilayah kedua, melatih satu regresi logistik, lalu menghitung porsi ditandai, TPR, FPR, dan AUC per wilayah pada data uji."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nr = np.random.default_rng(9)\nn = 40000\ng = (r.random(n) < 0.5).astype(int)\na = r.normal(0, 1, n) + 0.4 * g\nnoise = np.where(g == 1, 1.0, 0.6)\nb = r.normal(0, 1, n)\ny = (r.random(n) < sig(-1.0 + 1.2 * a + 0.5 * b)).astype(int)\nx1 = a + r.normal(0, noise)\nX = np.column_stack([x1, b])\nidx = np.arange(n) < 20000\nm = LogisticRegression(max_iter=1000).fit(X[idx], y[idx])\np = m.predict_proba(X[~idx])[:, 1]\nyt, gt = y[~idx], g[~idx]\nprint(\"dua wilayah, wilayah satu memiliki porsi positif lebih tinggi dan fitur lebih berisik\")\nfor nama, gg in ((\"wilayah nol\", 0), (\"wilayah satu\", 1)):\n    mk = gt == gg\n    pred = p[mk] >= 0.5\n    tpr = (pred & (yt[mk] == 1)).sum() / (yt[mk] == 1).sum()\n    fpr = (pred & (yt[mk] == 0)).sum() / (yt[mk] == 0).sum()\n    print(nama, \"porsi positif\", round(float(yt[mk].mean()), 3), \"porsi ditandai\", round(float(pred.mean()), 3), \"TPR\", round(float(tpr), 3), \"FPR\", round(float(fpr), 3), \"AUC\", round(float(roc_auc_score(yt[mk], p[mk])), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik dan boosting pada data tiket, mencetak koefisien logistik, kepentingan permutasi sebagai penurunan AUC untuk kedua model, dan kontribusi tiap sinyal pada logit untuk satu tiket."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000)\nXte, yte = buat_tiket(2, 8000)\nlr = LogisticRegression(max_iter=1000).fit(Xtr, ytr)\ngb = GradientBoostingClassifier(random_state=0).fit(Xtr, ytr)\nprint(\"koefisien regresi logistik untuk tiga sinyal\", [round(float(c), 3) for c in lr.coef_[0]])\nr = np.random.default_rng(1)\ndef perm(m, baseline):\n    out = []\n    for j in range(3):\n        d = []\n        for k in range(10):\n            X2 = Xte.copy()\n            X2[:, j] = r.permutation(X2[:, j])\n            d.append(baseline - roc_auc_score(yte, m.predict_proba(X2)[:, 1]))\n        out.append(round(float(np.mean(d)), 4))\n    return out\nprint(\"kepentingan permutasi, penurunan AUC: logistik\", perm(lr, roc_auc_score(yte, lr.predict_proba(Xte)[:, 1])), \"boosting\", perm(gb, roc_auc_score(yte, gb.predict_proba(Xte)[:, 1])))\nx = np.array([[1.8, 0.9, 0.7]])\nkontrib = lr.coef_[0] * x[0]\nprint(\"satu tiket\", x[0].tolist(), \"kontribusi logit per sinyal\", [round(float(c), 3) for c in kontrib], \"peluang logistik\", round(float(lr.predict_proba(x)[0, 1]), 3), \"peluang boosting\", round(float(gb.predict_proba(x)[0, 1]), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik dan boosting, lalu pada tiga ribu tiket baru mengganggu sinyal ketiga dengan derau kecil, menaikkan sinyal pertama, dan memeriksa monotonisitas kurva peluang terhadap sinyal pertama pada seratus tiket."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef buat_tiket(benih=1, n=6000, dasar=-1.0, geser=0.0, kuat_a=1.5):\n    r = np.random.default_rng(benih)\n    a = r.normal(geser, 1, n)\n    b = r.normal(0, 1, n)\n    c = r.normal(0, 1, n)\n    logit = dasar + kuat_a * a + 2.0 * ((b > 0.3) & (c > 0))\n    y = (r.random(n) < sig(logit)).astype(int)\n    return np.column_stack([a, b, c]), y\n\nXtr, ytr = buat_tiket(1, 8000)\nlr = LogisticRegression(max_iter=1000).fit(Xtr, ytr)\ngb = GradientBoostingClassifier(random_state=0).fit(Xtr, ytr)\nr = np.random.default_rng(2)\nXu, _ = buat_tiket(5, 3000)\nprint(\"uji perilaku pada tiga ribu tiket baru\")\nfor nama, m in ((\"logistik\", lr), (\"boosting\", gb)):\n    base = m.predict_proba(Xu)[:, 1]\n    inv = Xu.copy()\n    inv[:, 2] = inv[:, 2] + r.normal(0, 0.05, len(inv))\n    d_inv = np.abs(m.predict_proba(inv)[:, 1] - base)\n    naik = Xu.copy()\n    naik[:, 0] = naik[:, 0] + 0.5\n    turun = (m.predict_proba(naik)[:, 1] < base - 1e-9).mean()\n    mon = 0\n    grid = np.linspace(-3, 3, 61)\n    for i in range(100):\n        X1 = np.tile(Xu[i], (61, 1))\n        X1[:, 0] = grid\n        pr = m.predict_proba(X1)[:, 1]\n        mon += int((np.diff(pr) < -1e-9).any())\n    print(nama, \"perubahan peluang maksimum saat sinyal ketiga diganggu kecil\", round(float(d_inv.max()), 4), \"rata rata\", round(float(d_inv.mean()), 4), \"porsi turun saat sinyal pertama naik\", round(float(turun), 4), \"kurva tidak monoton dari seratus tiket\", mon)"
+          },
+          {
+            "type": "text",
+            "source": "Kode memberi bobot pada delapan butir kesiapan, menghitung skor tiga calon sistem, dan mencetak butir berbobot tiga yang belum ada."
+          },
+          {
+            "type": "code",
+            "source": "BOBOT = {\"pemantauan sebaran masukan\": 3, \"jalur kembali ke versi lama\": 3, \"anggaran latensi tertulis\": 2, \"kontrak data dengan penyedia\": 2, \"pemeriksaan keadilan antar kelompok\": 2, \"penjelasan untuk keputusan penting\": 1, \"pemilik yang bertanggung jawab\": 3, \"rencana latih ulang\": 2}\ncalon = {\n    \"model tiket mendesak\": {\"pemantauan sebaran masukan\": 1, \"jalur kembali ke versi lama\": 1, \"anggaran latensi tertulis\": 1, \"kontrak data dengan penyedia\": 0, \"pemeriksaan keadilan antar kelompok\": 0, \"penjelasan untuk keputusan penting\": 1, \"pemilik yang bertanggung jawab\": 1, \"rencana latih ulang\": 0},\n    \"model prakiraan permintaan\": {\"pemantauan sebaran masukan\": 1, \"jalur kembali ke versi lama\": 1, \"anggaran latensi tertulis\": 0, \"kontrak data dengan penyedia\": 1, \"pemeriksaan keadilan antar kelompok\": 0, \"penjelasan untuk keputusan penting\": 0, \"pemilik yang bertanggung jawab\": 1, \"rencana latih ulang\": 1},\n    \"prototipe notebook riset\": {k: 0 for k in BOBOT},\n}\ntotal = sum(BOBOT.values())\nprint(\"delapan butir berbobot, total bobot\", total)\nfor nama, c in calon.items():\n    skor = sum(BOBOT[k] * v for k, v in c.items())\n    kosong = [k for k, v in c.items() if v == 0 and BOBOT[k] >= 3]\n    print(nama, \"skor\", skor, \"persen\", round(100 * skor / total, 1), \"butir bobot tiga yang belum ada\", kosong)"
+          }
+        ]
+      }
+    }
+  ],
+  "video": {
+    "needed": false,
+    "kind": "none",
+    "reason": "Isi modul berupa konsep dan kode yang cukup jelas dalam teks.",
+    "brief": []
+  },
+  "references": [
+    {
+      "book": "Designing Machine Learning Systems (Chip Huyen)",
+      "chapters": "bab 1"
+    },
+    {
+      "book": "Machine Learning Yearning (Andrew Ng)",
+      "chapters": "bab 1 sampai 4"
+    }
+  ]
+}

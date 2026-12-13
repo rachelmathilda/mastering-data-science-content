@@ -1,0 +1,1727 @@
+{
+  "schema_version": 2,
+  "course_id": "H3",
+  "module_no": 1,
+  "title": "Sampling",
+  "estimated_minutes": 105,
+  "learning_outcomes": [
+    "Membandingkan sampel acak, stratifikasi, dan sampel berbobot dengan angka",
+    "Mengenali bias seleksi pada survei, model, dan data yang bergeser",
+    "Memeriksa keterwakilan, ketidakpastian, ukuran sampel kejadian langka, dan anggaran label"
+  ],
+  "lesson_count": 3,
+  "exercise_count": 12,
+  "practice_preview": {
+    "lesson_id": "H3-01-1",
+    "exercise_id": "H3-01-1-ex4",
+    "level_label": "Tantangan",
+    "code_preview": "def alokasi_proporsional(ukuran_strata, n):\n    ..."
+  },
+  "lessons": [
+    {
+      "lesson_id": "H3-01-1",
+      "title": "Sampling probabilitas: acak sederhana, stratifikasi, ukuran sampel, dan bobot",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Membandingkan sampel kemudahan dengan sampel acak sederhana pada data bertren",
+        "Menunjukkan keuntungan stratifikasi pada populasi dengan segmen langka",
+        "Mengukur penurunan galat sampel terhadap ukuran sampel",
+        "Memulihkan rata rata populasi dari sampel oversampling dengan bobot invers"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Mengapa sampling",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Mengapa sampling\n\nHampir tidak pernah kita memakai seluruh data. Data terlalu besar untuk dilabeli, terlalu mahal untuk dipelajari, atau memang hanya sebagian yang sempat dikumpulkan. Cara memilih bagian itu menentukan apakah kesimpulan dari sampel berlaku untuk semuanya. Pelajaran ini mengukur akibat cara memilih pada galat taksiran, memakai data simulasi yang kebenarannya kita ketahui."
+            },
+            {
+              "type": "text",
+              "markdown": "## Sampel kemudahan\n\nSampel kemudahan mengambil data yang paling mudah didapat: seribu baris pertama, pengguna yang menjawab survei, berkas terbaru. Sampel acak sederhana memberi setiap baris peluang sama untuk terpilih. Perbedaannya paling terasa bila data memiliki tren atau urutan."
+            },
+            {
+              "type": "code_example",
+              "filename": "kemudahan_lawan_acak.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(1)\nN = 100000\nt = np.arange(N)\ny = 50 + 20 * t / N + r.normal(0, 10, N)\nbenar = float(y.mean())\nprint(\"populasi seratus ribu baris dengan tren naik terhadap waktu, rata rata benar\", round(benar, 2))\nprint(\"seribu baris pertama (kemudahan)\", round(float(y[:1000].mean()), 2), \"| seribu baris terakhir\", round(float(y[-1000:].mean()), 2))\ngal = []\nfor _ in range(500):\n    idx = r.choice(N, 1000, replace=False)\n    gal.append(float(y[idx].mean()) - benar)\ngal = np.array(gal)\nprint(\"acak sederhana seribu baris, lima ratus ulangan: galat rata rata\", round(float(gal.mean()), 3), \"simpangan\", round(float(gal.std()), 3))\nprint(\"bagian ulangan dengan galat mutlak di bawah satu\", round(float((np.abs(gal) < 1).mean()), 3))\nprint(\"galat kemudahan pertama\", round(float(y[:1000].mean()) - benar, 2), \"galat kemudahan terakhir\", round(float(y[-1000:].mean()) - benar, 2))",
+              "expected_output_note": "populasi seratus ribu baris dengan tren naik terhadap waktu, rata rata benar 59.95\nseribu baris pertama (kemudahan) 49.56 | seribu baris terakhir 69.58\nacak sederhana seribu baris, lima ratus ulangan: galat rata rata 0.014 simpangan 0.373\nbagian ulangan dengan galat mutlak di bawah satu 0.99\ngalat kemudahan pertama -10.4 galat kemudahan terakhir 9.63",
+              "explanation": "Kode membuat seratus ribu baris yang nilainya naik terhadap waktu, lalu membandingkan rata rata seribu baris pertama, seribu baris terakhir, dan lima ratus sampel acak sederhana seribu baris terhadap rata rata sebenarnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca perbandingan\n\nRata rata sebenarnya sekitar lima puluh sembilan koma sembilan lima. Seribu baris pertama menaksir sekitar empat puluh sembilan koma lima enam, galat sekitar minus sepuluh. Seribu baris terakhir menaksir sekitar enam puluh sembilan koma lima delapan, galat sekitar plus sembilan koma enam. Sampel acak memiliki galat rata rata hampir nol dan simpangan sekitar nol koma tiga tujuh."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti galat\n\nHampir semua sampel acak, sekitar sembilan puluh sembilan persen, berada dalam satu satuan dari kebenaran, sedangkan kedua sampel kemudahan meleset sekitar sepuluh. Galat sampel kemudahan tidak mengecil bila ukurannya dinaikkan, karena ia adalah bias dan bukan fluktuasi. Galat acak mengecil dengan ukuran, bias tidak."
+            },
+            {
+              "type": "text",
+              "markdown": "## Stratifikasi\n\nBila populasi terdiri atas segmen yang jelas, sampel dapat diambil per segmen sesuai proporsinya. Stratifikasi menjamin tiap segmen terwakili dan umumnya menurunkan variasi taksiran, terutama bila segmen berbeda jauh satu sama lain."
+            },
+            {
+              "type": "code_example",
+              "filename": "stratifikasi.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(2)\nukuran = {\"umum\": 70000, \"menengah\": 25000, \"langka\": 5000}\nparam = {\"umum\": (40, 10), \"menengah\": (60, 10), \"langka\": (120, 20)}\npop = {k: r.normal(param[k][0], param[k][1], ukuran[k]) for k in ukuran}\nsemua = np.concatenate(list(pop.values()))\nlabel = np.concatenate([np.full(ukuran[k], i) for i, k in enumerate(ukuran)])\nbenar = float(semua.mean())\nn = 300\nalok = {\"umum\": 210, \"menengah\": 75, \"langka\": 15}\nacak, strat, sedikit = [], [], 0\nfor _ in range(3000):\n    idx = r.choice(len(semua), n, replace=False)\n    acak.append(float(semua[idx].mean()))\n    if int((label[idx] == 2).sum()) < 5:\n        sedikit += 1\n    m = 0.0\n    for k in ukuran:\n        s = r.choice(pop[k], alok[k], replace=False)\n        m += ukuran[k] / len(semua) * float(s.mean())\n    strat.append(m)\nprint(\"populasi seratus ribu, tiga segmen 70 persen, 25 persen, 5 persen; rata rata benar\", round(benar, 3))\nprint(\"acak sederhana tiga ratus: rata rata taksiran\", round(float(np.mean(acak)), 3), \"simpangan\", round(float(np.std(acak)), 3))\nprint(\"stratifikasi proporsional: rata rata taksiran\", round(float(np.mean(strat)), 3), \"simpangan\", round(float(np.std(strat)), 3))\nprint(\"bagian sampel acak dengan kurang dari lima contoh segmen langka\", round(sedikit / 3000, 3))",
+              "expected_output_note": "populasi seratus ribu, tiga segmen 70 persen, 25 persen, 5 persen; rata rata benar 48.991\nacak sederhana tiga ratus: rata rata taksiran 49.01 simpangan 1.22\nstratifikasi proporsional: rata rata taksiran 48.976 simpangan 0.605\nbagian sampel acak dengan kurang dari lima contoh segmen langka 0.001",
+              "explanation": "Kode membuat populasi seratus ribu dengan tiga segmen berukuran tujuh puluh, dua puluh lima, dan lima persen dengan rata rata berbeda, segmen terkecil bernilai tinggi. Kode membandingkan sampel acak sederhana tiga ratus dengan stratifikasi proporsional tiga ratus dalam tiga ribu ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca stratifikasi\n\nRata rata sebenarnya sekitar empat puluh sembilan. Kedua cara tidak bias, dengan rata rata taksiran hampir sama dengan kebenaran. Namun simpangan taksiran sampel acak sekitar satu koma dua dua, sedangkan stratifikasi proporsional sekitar nol koma enam, kira kira separuhnya, untuk ukuran sampel yang sama."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa sampel seribu baris pertama meleset sekitar sepuluh pada data bertren?",
+            "options": [
+              "Baris pertama bukan wakil acak dari seluruh waktu sehingga taksirannya bias",
+              "Ukurannya terlalu kecil"
+            ],
+            "answer_index": 0,
+            "explanation": "Menambah ukuran tidak memperbaiki bias.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Mengapa lebih stabil",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Mengapa lebih stabil\n\nPada sampel acak, jumlah contoh dari segmen tinggi ikut berfluktuasi dan ikut menggoyang rata rata. Pada stratifikasi, jumlahnya tetap, sehingga satu sumber variasi hilang. Sampel acak pada contoh juga hampir selalu memuat cukup contoh segmen langka, hanya satu dari seribu sampel memuat kurang dari lima, tetapi pada segmen yang lebih langka lagi risikonya naik cepat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ukuran sampel\n\nBerapa besar sampel yang dibutuhkan? Galat baku rata rata sampel bernilai simpangan populasi dibagi akar jumlah sampel, sehingga untuk menurunkan galat separuhnya sampel harus empat kali lebih banyak."
+            },
+            {
+              "type": "code_example",
+              "filename": "ukuran_sampel.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(3)\nsd = 15.0\nprint(\"populasi normal dengan simpangan lima belas, dua ribu ulangan\")\nprint(\"n | simpangan rata rata sampel | teori sd per akar n | rasio terhadap n sebelumnya\")\nprev = None\nfor n in [100, 400, 1600, 6400]:\n    m = r.normal(100, sd, (2000, n)).mean(axis=1)\n    e = float(m.std())\n    print(n, round(e, 4), round(sd / math.sqrt(n), 4), \"-\" if prev is None else round(prev / e, 2))\n    prev = e",
+              "expected_output_note": "populasi normal dengan simpangan lima belas, dua ribu ulangan\nn | simpangan rata rata sampel | teori sd per akar n | rasio terhadap n sebelumnya\n100 1.4466 1.5 -\n400 0.7581 0.75 1.91\n1600 0.3706 0.375 2.05\n6400 0.1854 0.1875 2.0",
+              "explanation": "Kode menarik rata rata sampel dari populasi normal dengan simpangan lima belas pada ukuran seratus, empat ratus, seribu enam ratus, dan enam ribu empat ratus, masing masing dua ribu ulangan. Kode membandingkan simpangan empiris rata rata dengan rumus simpangan dibagi akar n."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca penurunan galat\n\nSimpangan empiris sekitar satu koma empat lima, nol koma tujuh enam, nol koma tiga tujuh, dan nol koma satu sembilan, sangat dekat dengan rumus yang memberi satu koma lima, nol koma tujuh lima, nol koma tiga tujuh lima, dan nol koma satu delapan tujuh. Tiap kali ukuran dikali empat, galat turun sekitar dua kali."
+            },
+            {
+              "type": "text",
+              "markdown": "## Hasil yang makin kecil\n\nDari seratus ke enam ribu empat ratus sampel, ongkos pengumpulan naik enam puluh empat kali tetapi galat hanya turun delapan kali. Pada satu titik, menambah sampel tidak lagi sepadan, dan uang atau waktu lebih baik dipakai untuk mengurangi bias, yang tidak turun walau sampel bertambah."
+            },
+            {
+              "type": "text",
+              "markdown": "## Oversampling dan bobot\n\nTerkadang kita sengaja mengambil segmen langka lebih banyak dari proporsinya, agar cukup contoh untuk dipelajari. Taksiran rata rata populasi dari sampel seperti itu menjadi bias kecuali tiap contoh diberi bobot kebalikan dari peluang terpilihnya."
+            },
+            {
+              "type": "code_example",
+              "filename": "oversampling_berbobot.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(4)\nN = 50000\nlangka = r.random(N) < 0.05\ny = np.where(langka, r.normal(100, 15, N), r.normal(30, 10, N))\nbenar = float(y.mean())\niL = np.flatnonzero(langka)\niU = np.flatnonzero(~langka)\npL = 300 / len(iL)\npU = 700 / len(iU)\nbt, bm, bp = [], [], []\nneff = []\nfor _ in range(1000):\n    a = r.choice(iL, 300, replace=False)\n    b = r.choice(iU, 700, replace=False)\n    idx = np.concatenate([a, b])\n    w = np.concatenate([np.full(300, 1 / pL), np.full(700, 1 / pU)])\n    bt.append(float(y[idx].mean()))\n    bm.append(float((y[idx] * w).sum() / w.sum()))\n    neff.append(float(w.sum() ** 2 / (w ** 2).sum()))\n    bp.append(float(y[r.choice(N, 1000, replace=False)].mean()))\nprint(\"populasi lima puluh ribu, lima persen segmen langka; rata rata benar\", round(benar, 3))\nprint(\"peluang pilih: langka\", round(pL, 3), \"lainnya\", round(pU, 4), \"bobot invers\", round(1 / pL, 1), round(1 / pU, 1))\nprint(\"sampel dengan oversampling tanpa bobot: rata rata taksiran\", round(float(np.mean(bt)), 3), \"simpangan\", round(float(np.std(bt)), 3))\nprint(\"sampel dengan oversampling berbobot invers: rata rata taksiran\", round(float(np.mean(bm)), 3), \"simpangan\", round(float(np.std(bm)), 3))\nprint(\"acak proporsional seribu: rata rata taksiran\", round(float(np.mean(bp)), 3), \"simpangan\", round(float(np.std(bp)), 3))\nprint(\"ukuran sampel efektif Kish\", round(float(np.mean(neff)), 1), \"dari seribu\")",
+              "expected_output_note": "populasi lima puluh ribu, lima persen segmen langka; rata rata benar 33.518\npeluang pilih: langka 0.122 lainnya 0.0147 bobot invers 8.2 67.9\nsampel dengan oversampling tanpa bobot: rata rata taksiran 51.001 simpangan 0.358\nsampel dengan oversampling berbobot invers: rata rata taksiran 33.521 simpangan 0.366\nacak proporsional seribu: rata rata taksiran 33.512 simpangan 0.556\nukuran sampel efektif Kish 769.8 dari seribu",
+              "explanation": "Kode membuat populasi lima puluh ribu dengan lima persen segmen langka bernilai tinggi. Sampel seribu diambil dengan tiga ratus dari segmen langka dan tujuh ratus dari sisanya. Kode membandingkan rata rata tanpa bobot, rata rata berbobot invers, dan sampel acak proporsional seribu dalam seribu ulangan."
+            }
+          ],
+          "quick_check": {
+            "question": "Berapa kali lebih kecil simpangan taksiran stratifikasi proporsional dibanding acak sederhana pada contoh?",
+            "options": [
+              "Sama",
+              "Sekitar separuhnya"
+            ],
+            "answer_index": 1,
+            "explanation": "Nol koma enam lawan satu koma dua dua.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca bobot",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca bobot\n\nRata rata sebenarnya sekitar tiga puluh tiga koma lima dua. Tanpa bobot, taksirannya sekitar lima puluh satu, jauh meleset, karena segmen langka terwakili berlebihan. Dengan bobot invers taksiran sekitar tiga puluh tiga koma lima dua, tepat. Peluang terpilih segmen langka sekitar nol koma satu dua dua dan sisanya sekitar nol koma nol satu lima, sehingga bobotnya sekitar delapan koma dua dan enam puluh tujuh koma sembilan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Harga bobot\n\nSimpangan taksiran berbobot sekitar nol koma tiga tujuh, lebih kecil dari sampel acak proporsional yang sekitar nol koma lima enam, karena segmen langka yang bervariasi tinggi diambil lebih banyak. Namun bobot yang tidak seragam mengurangi ukuran sampel efektif ke sekitar tujuh ratus tujuh puluh dari seribu. Bobot yang sangat timpang membuat taksiran tidak stabil, jadi bobot perlu diperiksa."
+            },
+            {
+              "type": "text",
+              "markdown": "## Bias lawan variasi\n\nDua jenis galat bekerja berbeda. Variasi adalah fluktuasi acak antar sampel, dan ia mengecil bila sampel membesar atau saat stratifikasi dipakai. Bias adalah selisih sistematis yang sama pada setiap sampel, dan ia hanya hilang bila cara memilih diperbaiki. Pada contoh pertama, sampel acak seribu baris meleset sekitar nol koma tiga tujuh karena variasi, sedangkan sampel kemudahan meleset sekitar sepuluh karena bias. Memisahkan dua jenis galat ini adalah langkah pertama setiap diagnosis sampel."
+            },
+            {
+              "type": "text",
+              "markdown": "## Dari mana populasi berasal\n\nSemua contoh di sini mengandaikan kita memiliki daftar populasi lengkap. Pada kerja nyata, daftar itu sendiri adalah hasil proses: tabel pelanggan hanya memuat yang pernah mendaftar, log hanya memuat yang menekan tombol. Sebelum memilih cara mengambil sampel, tulis jelas populasi yang ingin dijawab, lalu periksa bagian mana dari populasi itu yang tidak pernah muncul di data. Kesenjangan itu tidak bisa diperbaiki dengan teknik sampling apa pun."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dengan kebenaran yang diketahui, populasi dianggap lengkap dan dapat dipilih acak, dan simpangan memakai ulangan buatan. Pada data nyata, daftar populasi sering tidak lengkap dan itu sendiri sumber bias."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: memakai baris pertama atau terbaru sebagai sampel; menambah ukuran sampel untuk memperbaiki bias; mengira sampel acak selalu memuat cukup contoh segmen langka; dan melaporkan hasil oversampling tanpa bobot."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nSampel kemudahan bias dan tidak membaik dengan ukuran. Stratifikasi menurunkan variasi bila segmen berbeda. Galat turun sebanding akar ukuran sampel. Oversampling memerlukan bobot invers agar taksiran populasi benar."
+            }
+          ],
+          "quick_check": {
+            "question": "Berapa kali sampel harus dikalikan agar galat baku turun separuhnya?",
+            "options": [
+              "Empat kali",
+              "Dua kali"
+            ],
+            "answer_index": 0,
+            "explanation": "Galat sebanding satu per akar n.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H3-01-1-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `galat_baku(sd, n)` yang mengembalikan `sd` dibagi akar `n`, dibulatkan empat desimal, dan `None` bila `n` tidak positif.",
+          "note": "Impor `math` di dalam fungsi.",
+          "filename": "solution.py",
+          "starter_code": "def galat_baku(sd, n):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "galat_baku(15, 100)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert galat_baku(15, 100) == 1.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "galat_baku(15, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert galat_baku(15, 0) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "galat_baku(10, 4)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert galat_baku(10, 4) == 5.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "galat_baku(0, 9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert galat_baku(0, 9) == 0.0"
+              }
+            ]
+          },
+          "hint": "Periksa n lebih dulu.",
+          "solution": "def galat_baku(sd, n):\n    import math\n    if n <= 0:\n        return None\n    return round(sd / math.sqrt(n), 4)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-01-1-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `bobot_invers(peluang)` yang mengembalikan daftar `1 / p` dibulatkan tiga desimal untuk tiap peluang.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def bobot_invers(peluang):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bobot_invers([0.5, 0.1, 1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_invers([0.5, 0.1, 1]) == [2.0, 10.0, 1.0]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bobot_invers([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_invers([]) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bobot_invers([0.3])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_invers([0.3]) == [3.333]"
+              }
+            ]
+          },
+          "hint": "Bobot adalah kebalikan peluang.",
+          "solution": "def bobot_invers(peluang):\n    return [round(1 / p, 3) for p in peluang]",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-01-1-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `rata_berbobot(nilai, bobot)` yang mengembalikan rata rata berbobot dibulatkan empat desimal, dan `None` bila `nilai` kosong atau jumlah bobot nol.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def rata_berbobot(nilai, bobot):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "rata_berbobot([1, 2, 3], [1, 1, 2])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_berbobot([1, 2, 3], [1, 1, 2]) == 2.25"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "rata_berbobot([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_berbobot([], []) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "rata_berbobot([5], [0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_berbobot([5], [0]) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "rata_berbobot([10, 20], [1, 3])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_berbobot([10, 20], [1, 3]) == 17.5"
+              }
+            ]
+          },
+          "hint": "Bagi jumlah nilai kali bobot dengan jumlah bobot.",
+          "solution": "def rata_berbobot(nilai, bobot):\n    total = sum(bobot)\n    if not nilai or total == 0:\n        return None\n    return round(sum(v * w for v, w in zip(nilai, bobot)) / total, 4)",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-01-1-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `alokasi_proporsional(ukuran_strata, n)` untuk kamus nama strata ke ukuran.",
+          "note": "Kembalikan kamus strata ke jumlah contoh yang jumlahnya tepat `n`. Ambil bagian bulat `ukuran * n / total` lebih dulu, lalu bagikan sisanya satu per satu ke strata dengan sisa pecahan terbesar, dan bila sama, ke nama yang lebih awal secara abjad.",
+          "filename": "solution.py",
+          "starter_code": "def alokasi_proporsional(ukuran_strata, n):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "alokasi_proporsional({\"a\": 70, \"b\": 25, \"c\": ...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert alokasi_proporsional({\"a\": 70, \"b\": 25, \"c\": 5}, 100) == {\"a\": 70, \"b\": 25, \"c\": 5}"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "alokasi_proporsional({\"a\": 70, \"b\": 25, \"c\": ...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert alokasi_proporsional({\"a\": 70, \"b\": 25, \"c\": 5}, 10) == {\"a\": 7, \"b\": 3, \"c\": 0}"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "alokasi_proporsional({}, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert alokasi_proporsional({}, 5) == {}"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "alokasi_proporsional({\"a\": 1, \"b\": 1}, 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert alokasi_proporsional({\"a\": 1, \"b\": 1}, 3) == {\"a\": 2, \"b\": 1}"
+              }
+            ]
+          },
+          "hint": "Urutkan sisa pecahan menurun lalu nama menaik.",
+          "solution": "def alokasi_proporsional(ukuran_strata, n):\n    total = sum(ukuran_strata.values())\n    if total == 0:\n        return {k: 0 for k in ukuran_strata}\n    dasar = {}\n    sisa = {}\n    for k in sorted(ukuran_strata):\n        v = ukuran_strata[k] * n / total\n        dasar[k] = int(v)\n        sisa[k] = v - int(v)\n    kurang = n - sum(dasar.values())\n    for k in sorted(sisa, key=lambda x: (-sisa[x], x))[:kurang]:\n        dasar[k] += 1\n    return dasar",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Mengapa sampel seribu baris pertama meleset sekitar sepuluh pada data bertren?",
+          "code": null,
+          "options": [
+            {
+              "label": "Baris pertama bukan wakil acak dari seluruh waktu sehingga taksirannya bias",
+              "description": ""
+            },
+            {
+              "label": "Ukurannya terlalu kecil",
+              "description": ""
+            },
+            {
+              "label": "Datanya rusak",
+              "description": ""
+            },
+            {
+              "label": "Simpangan terlalu besar",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bias.",
+          "explanation": "Menambah ukuran tidak memperbaiki bias."
+        },
+        {
+          "q": "Berapa kali lebih kecil simpangan taksiran stratifikasi proporsional dibanding acak sederhana pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar separuhnya",
+              "description": ""
+            },
+            {
+              "label": "Sama",
+              "description": ""
+            },
+            {
+              "label": "Sepuluh kali",
+              "description": ""
+            },
+            {
+              "label": "Dua kali lebih besar",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Segmen berbeda.",
+          "explanation": "Nol koma enam lawan satu koma dua dua."
+        },
+        {
+          "q": "Berapa kali sampel harus dikalikan agar galat baku turun separuhnya?",
+          "code": null,
+          "options": [
+            {
+              "label": "Empat kali",
+              "description": ""
+            },
+            {
+              "label": "Dua kali",
+              "description": ""
+            },
+            {
+              "label": "Delapan kali",
+              "description": ""
+            },
+            {
+              "label": "Seratus kali",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Akar.",
+          "explanation": "Galat sebanding satu per akar n."
+        },
+        {
+          "q": "Mengapa taksiran rata rata tanpa bobot dari sampel oversampling meleset?",
+          "code": null,
+          "options": [
+            {
+              "label": "Segmen langka bernilai tinggi terwakili berlebihan",
+              "description": ""
+            },
+            {
+              "label": "Bobotnya salah",
+              "description": ""
+            },
+            {
+              "label": "Sampel terlalu kecil",
+              "description": ""
+            },
+            {
+              "label": "Segmen langka dibuang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Terwakili berlebihan.",
+          "explanation": "Taksiran sekitar lima puluh satu dibanding tiga puluh tiga koma lima dua."
+        },
+        {
+          "q": "Apa akibat bobot invers yang sangat timpang?",
+          "code": null,
+          "options": [
+            {
+              "label": "Ukuran sampel efektif turun dan taksiran menjadi tidak stabil",
+              "description": ""
+            },
+            {
+              "label": "Bias naik",
+              "description": ""
+            },
+            {
+              "label": "Galat jadi nol",
+              "description": ""
+            },
+            {
+              "label": "Sampel tidak acak",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Efektif.",
+          "explanation": "Pada contoh ukuran efektif sekitar tujuh ratus tujuh puluh dari seribu."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Memakai baris pertama atau terbaru sebagai sampel. Lebih baik: Ambil sampel acak, atau stratifikasi menurut waktu dan segmen.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Memakai baris pertama atau terbaru sebagai sampel.",
+          "fix": "Ambil sampel acak, atau stratifikasi menurut waktu dan segmen."
+        },
+        {
+          "mistake": "Menambah ukuran sampel untuk memperbaiki bias.",
+          "fix": "Perbaiki cara memilih dan pakai bobot, karena bias tidak turun dengan ukuran."
+        },
+        {
+          "mistake": "Melaporkan hasil oversampling tanpa bobot.",
+          "fix": "Beri bobot invers dan periksa ukuran sampel efektif."
+        }
+      ],
+      "summary": [
+        "Bias sampel kemudahan tidak hilang dengan menambah ukuran.",
+        "Stratifikasi menurunkan variasi taksiran saat segmen berbeda.",
+        "Galat baku turun sebanding akar ukuran sampel, dengan hasil yang makin kecil.",
+        "Oversampling butuh bobot invers dan pemeriksaan ukuran sampel efektif."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Sampling probabilitas: acak sederhana, stratifikasi, ukuran sampel, dan bobot"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat seratus ribu baris yang nilainya naik terhadap waktu, lalu membandingkan rata rata seribu baris pertama, seribu baris terakhir, dan lima ratus sampel acak sederhana seribu baris terhadap rata rata sebenarnya."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(1)\nN = 100000\nt = np.arange(N)\ny = 50 + 20 * t / N + r.normal(0, 10, N)\nbenar = float(y.mean())\nprint(\"populasi seratus ribu baris dengan tren naik terhadap waktu, rata rata benar\", round(benar, 2))\nprint(\"seribu baris pertama (kemudahan)\", round(float(y[:1000].mean()), 2), \"| seribu baris terakhir\", round(float(y[-1000:].mean()), 2))\ngal = []\nfor _ in range(500):\n    idx = r.choice(N, 1000, replace=False)\n    gal.append(float(y[idx].mean()) - benar)\ngal = np.array(gal)\nprint(\"acak sederhana seribu baris, lima ratus ulangan: galat rata rata\", round(float(gal.mean()), 3), \"simpangan\", round(float(gal.std()), 3))\nprint(\"bagian ulangan dengan galat mutlak di bawah satu\", round(float((np.abs(gal) < 1).mean()), 3))\nprint(\"galat kemudahan pertama\", round(float(y[:1000].mean()) - benar, 2), \"galat kemudahan terakhir\", round(float(y[-1000:].mean()) - benar, 2))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat populasi seratus ribu dengan tiga segmen berukuran tujuh puluh, dua puluh lima, dan lima persen dengan rata rata berbeda, segmen terkecil bernilai tinggi. Kode membandingkan sampel acak sederhana tiga ratus dengan stratifikasi proporsional tiga ratus dalam tiga ribu ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(2)\nukuran = {\"umum\": 70000, \"menengah\": 25000, \"langka\": 5000}\nparam = {\"umum\": (40, 10), \"menengah\": (60, 10), \"langka\": (120, 20)}\npop = {k: r.normal(param[k][0], param[k][1], ukuran[k]) for k in ukuran}\nsemua = np.concatenate(list(pop.values()))\nlabel = np.concatenate([np.full(ukuran[k], i) for i, k in enumerate(ukuran)])\nbenar = float(semua.mean())\nn = 300\nalok = {\"umum\": 210, \"menengah\": 75, \"langka\": 15}\nacak, strat, sedikit = [], [], 0\nfor _ in range(3000):\n    idx = r.choice(len(semua), n, replace=False)\n    acak.append(float(semua[idx].mean()))\n    if int((label[idx] == 2).sum()) < 5:\n        sedikit += 1\n    m = 0.0\n    for k in ukuran:\n        s = r.choice(pop[k], alok[k], replace=False)\n        m += ukuran[k] / len(semua) * float(s.mean())\n    strat.append(m)\nprint(\"populasi seratus ribu, tiga segmen 70 persen, 25 persen, 5 persen; rata rata benar\", round(benar, 3))\nprint(\"acak sederhana tiga ratus: rata rata taksiran\", round(float(np.mean(acak)), 3), \"simpangan\", round(float(np.std(acak)), 3))\nprint(\"stratifikasi proporsional: rata rata taksiran\", round(float(np.mean(strat)), 3), \"simpangan\", round(float(np.std(strat)), 3))\nprint(\"bagian sampel acak dengan kurang dari lima contoh segmen langka\", round(sedikit / 3000, 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode menarik rata rata sampel dari populasi normal dengan simpangan lima belas pada ukuran seratus, empat ratus, seribu enam ratus, dan enam ribu empat ratus, masing masing dua ribu ulangan. Kode membandingkan simpangan empiris rata rata dengan rumus simpangan dibagi akar n."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(3)\nsd = 15.0\nprint(\"populasi normal dengan simpangan lima belas, dua ribu ulangan\")\nprint(\"n | simpangan rata rata sampel | teori sd per akar n | rasio terhadap n sebelumnya\")\nprev = None\nfor n in [100, 400, 1600, 6400]:\n    m = r.normal(100, sd, (2000, n)).mean(axis=1)\n    e = float(m.std())\n    print(n, round(e, 4), round(sd / math.sqrt(n), 4), \"-\" if prev is None else round(prev / e, 2))\n    prev = e"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat populasi lima puluh ribu dengan lima persen segmen langka bernilai tinggi. Sampel seribu diambil dengan tiga ratus dari segmen langka dan tujuh ratus dari sisanya. Kode membandingkan rata rata tanpa bobot, rata rata berbobot invers, dan sampel acak proporsional seribu dalam seribu ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(4)\nN = 50000\nlangka = r.random(N) < 0.05\ny = np.where(langka, r.normal(100, 15, N), r.normal(30, 10, N))\nbenar = float(y.mean())\niL = np.flatnonzero(langka)\niU = np.flatnonzero(~langka)\npL = 300 / len(iL)\npU = 700 / len(iU)\nbt, bm, bp = [], [], []\nneff = []\nfor _ in range(1000):\n    a = r.choice(iL, 300, replace=False)\n    b = r.choice(iU, 700, replace=False)\n    idx = np.concatenate([a, b])\n    w = np.concatenate([np.full(300, 1 / pL), np.full(700, 1 / pU)])\n    bt.append(float(y[idx].mean()))\n    bm.append(float((y[idx] * w).sum() / w.sum()))\n    neff.append(float(w.sum() ** 2 / (w ** 2).sum()))\n    bp.append(float(y[r.choice(N, 1000, replace=False)].mean()))\nprint(\"populasi lima puluh ribu, lima persen segmen langka; rata rata benar\", round(benar, 3))\nprint(\"peluang pilih: langka\", round(pL, 3), \"lainnya\", round(pU, 4), \"bobot invers\", round(1 / pL, 1), round(1 / pU, 1))\nprint(\"sampel dengan oversampling tanpa bobot: rata rata taksiran\", round(float(np.mean(bt)), 3), \"simpangan\", round(float(np.std(bt)), 3))\nprint(\"sampel dengan oversampling berbobot invers: rata rata taksiran\", round(float(np.mean(bm)), 3), \"simpangan\", round(float(np.std(bm)), 3))\nprint(\"acak proporsional seribu: rata rata taksiran\", round(float(np.mean(bp)), 3), \"simpangan\", round(float(np.std(bp)), 3))\nprint(\"ukuran sampel efektif Kish\", round(float(np.mean(neff)), 1), \"dari seribu\")"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H3-01-2",
+      "title": "Sampling untuk aliran, bias seleksi, dan data yang berubah",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Memeriksa bahwa algoritma reservoir memberi peluang sama pada setiap butir",
+        "Membedakan bias respons yang dapat dikoreksi dari yang tidak",
+        "Menunjukkan akibat melatih model hanya pada contoh yang lolos seleksi",
+        "Membandingkan jendela dan bobot peluruhan pada data yang bergeser"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Sampling dari aliran",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Sampling dari aliran\n\nPada aliran data, panjangnya tidak diketahui dan tidak bisa disimpan seluruhnya. Kita tetap ingin sampel acak seragam berukuran tetap. Sampling reservoir menjawabnya: simpan k butir pertama, lalu butir ke i menggantikan satu butir acak dengan peluang k per i."
+            },
+            {
+              "type": "code_example",
+              "filename": "reservoir.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nn, k, runs = 100, 10, 8000\ndef r_klasik(rng):\n    res = list(range(k))\n    for i in range(k, n):\n        j = rng.randint(0, i)\n        if j < k:\n            res[j] = i\n    return res\ndef pertama(rng):\n    return list(range(k))\ndef separuh(rng):\n    res = list(range(k))\n    for i in range(k, n):\n        if rng.random() < 0.5:\n            res[rng.randrange(k)] = i\n    return res\nprint(\"aliran seratus butir, reservoir sepuluh, delapan ribu ulangan; peluang ideal tiap butir\", k / n)\nfor nama, f in [(\"algoritma R\", r_klasik), (\"simpan sepuluh pertama\", pertama), (\"ganti dengan peluang setengah\", separuh)]:\n    rng = random.Random(1)\n    hitung = np.zeros(n)\n    for _ in range(runs):\n        for i in f(rng):\n            hitung[i] += 1\n    fr = hitung / runs\n    print(nama, \"| awal\", round(float(fr[:10].mean()), 3), \"| tengah\", round(float(fr[45:55].mean()), 3), \"| akhir\", round(float(fr[-10:].mean()), 3), \"| terkecil\", round(float(fr.min()), 3), \"| terbesar\", round(float(fr.max()), 3))",
+              "expected_output_note": "aliran seratus butir, reservoir sepuluh, delapan ribu ulangan; peluang ideal tiap butir 0.1\nalgoritma R | awal 0.102 | tengah 0.1 | akhir 0.099 | terkecil 0.091 | terbesar 0.108\nsimpan sepuluh pertama | awal 1.0 | tengah 0.0 | akhir 0.0 | terkecil 0.0 | terbesar 1.0\nganti dengan peluang setengah | awal 0.01 | tengah 0.039 | akhir 0.404 | terkecil 0.005 | terbesar 0.508",
+              "explanation": "Kode menguji tiga cara menjaga sepuluh butir dari aliran seratus butir dalam delapan ribu ulangan: algoritma reservoir, menyimpan sepuluh pertama, dan mengganti butir acak dengan peluang setengah setiap kali. Kode menghitung seberapa sering tiap posisi terpilih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca peluang\n\nPeluang ideal tiap butir adalah sepersepuluh. Pada algoritma reservoir, peluang butir awal, tengah, dan akhir sekitar nol koma satu nol dua, nol koma satu, dan nol koma nol sembilan sembilan, dengan terkecil sekitar nol koma nol sembilan satu dan terbesar sekitar nol koma satu nol delapan, selisih yang masuk akal sebagai fluktuasi acak delapan ribu ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Dua cara yang bias\n\nMenyimpan sepuluh pertama memberi peluang satu pada sepuluh butir awal dan nol pada sisanya. Mengganti dengan peluang setengah memberi butir awal hanya sekitar satu persen peluang dan butir akhir sekitar empat puluh persen. Cara yang terasa wajar ini condong pada butir terbaru, sehingga bukan sampel seragam dan taksiran darinya bias."
+            },
+            {
+              "type": "text",
+              "markdown": "## Bias seleksi pada survei\n\nSampel tidak hanya ditentukan oleh peneliti. Orang memutuskan sendiri apakah menjawab survei atau menekan tombol ulasan. Bila keputusan itu berkaitan dengan nilai yang diukur, sampel menjadi bias walau besar. Apakah bias itu dapat dikoreksi bergantung pada apa yang memengaruhi keputusan."
+            },
+            {
+              "type": "code_example",
+              "filename": "bias_respons.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(5)\nN = 400000\ng = r.random(N) < 0.6\npuas = np.where(g, r.random(N) < 0.8, r.random(N) < 0.4)\nbenar = float(puas.mean())\ndef hasil(resp, nama):\n    ix = np.flatnonzero(resp)\n    naif = float(puas[ix].mean())\n    pa = g.mean()\n    pb = 1 - pa\n    ma = puas[ix][g[ix]].mean()\n    mb = puas[ix][~g[ix]].mean()\n    bobot = float(pa * ma + pb * mb)\n    print(nama, \"| responden\", len(ix), \"| naif\", round(naif, 3), \"| pascastrata\", round(bobot, 3))\nprint(\"empat ratus ribu pengguna, kelompok A 60 persen puas 0,8, kelompok B puas 0,4, rata rata benar\", round(benar, 3))\nresp1 = np.where(g, r.random(N) < 0.5, r.random(N) < 0.1)\nhasil(resp1, \"respons bergantung pada kelompok\")\nresp2 = np.where(puas, r.random(N) < 0.4, r.random(N) < 0.1)\nhasil(resp2, \"respons bergantung pada kepuasan\")\nkecil = np.zeros(N, dtype=bool)\nkecil[np.flatnonzero(resp2)[:300]] = True\nhasil(kecil, \"respons bergantung pada kepuasan, tiga ratus responden\")",
+              "expected_output_note": "empat ratus ribu pengguna, kelompok A 60 persen puas 0,8, kelompok B puas 0,4, rata rata benar 0.64\nrespons bergantung pada kelompok | responden 136185 | naif 0.754 | pascastrata 0.641\nrespons bergantung pada kepuasan | responden 116851 | naif 0.878 | pascastrata 0.857\nrespons bergantung pada kepuasan, tiga ratus responden | responden 300 | naif 0.893 | pascastrata 0.863",
+              "explanation": "Kode membuat empat ratus ribu pengguna dari dua kelompok dengan tingkat kepuasan berbeda. Dua skenario respons dibandingkan: peluang menjawab bergantung pada kelompok, dan bergantung pada kepuasan itu sendiri. Untuk tiap skenario kode menghitung rata rata responden dan rata rata setelah dibobot per kelompok, lalu mengulang dengan hanya tiga ratus responden."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca koreksi\n\nRata rata kepuasan sebenarnya nol koma enam empat. Bila respons bergantung pada kelompok, rata rata responden naif sekitar nol koma tujuh lima empat, tetapi setelah dibobot per kelompok kembali ke sekitar nol koma enam empat satu. Respons yang bergantung pada kelompok dapat dikoreksi karena kelompok kita ketahui."
+            },
+            {
+              "type": "text",
+              "markdown": "## Bias yang tidak terkoreksi\n\nBila respons bergantung pada kepuasan itu sendiri, rata rata naif sekitar nol koma delapan tujuh delapan dan setelah pembobotan per kelompok masih sekitar nol koma delapan lima tujuh, jauh dari nol koma enam empat. Dengan hanya tiga ratus responden angkanya hampir sama, sekitar nol koma delapan sembilan tiga dan nol koma delapan enam tiga. Memperbanyak responden tidak membantu."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang salah dari mengganti butir acak dengan peluang setengah pada aliran?",
+            "options": [
+              "Peluang terpilih condong ke butir terbaru sehingga sampel tidak seragam",
+              "Terlalu lambat"
+            ],
+            "answer_index": 0,
+            "explanation": "Butir akhir sekitar empat puluh persen, butir awal sekitar satu persen.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Pelajaran dari survei",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Pelajaran dari survei\n\nPembobotan hanya mengoreksi bias yang dijelaskan oleh variabel yang kita amati. Bila alasan seseorang menjawab adalah jawaban itu sendiri, tidak ada pembobotan yang menyelamatkan. Karena itu, laporkan tingkat respons, bandingkan responden dengan populasi pada variabel yang diketahui, dan jangan menyimpulkan lebih jauh dari yang dijamin cara pengumpulannya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Seleksi dan model ML\n\nBentuk bias seleksi yang akrab di ML adalah melatih model hanya pada contoh yang pernah diputuskan oleh sistem lama. Model kredit hanya melihat hasil pembayaran peminjam yang disetujui, dan tidak tahu apa yang akan terjadi pada yang ditolak."
+            },
+            {
+              "type": "code_example",
+              "filename": "bias_seleksi_model.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nr = np.random.default_rng(6)\nn = 60000\nx1 = r.normal(0, 1, n)\nx2 = r.normal(0, 1, n)\np = 1 / (1 + np.exp(-(-1.5 + 0.8 * x1 + 1.2 * np.maximum(x1, 0) ** 2 + 0.8 * x2)))\ny = (r.random(n) < p).astype(int)\nX = np.column_stack([x1, x2])\nsetuju = x1 < 0.3\ntr = np.arange(n) % 2 == 0\nte = ~tr\ndef fit(mask):\n    return LogisticRegression().fit(X[mask], y[mask])\nm_sel = fit(tr & setuju)\nm_all = fit(tr)\nexplor = tr & ~setuju & (r.random(n) < 0.1)\nm_exp = fit((tr & setuju) | explor)\ntolak = te & ~setuju\nprint(\"enam puluh ribu pelamar, disetujui bila x1 kurang dari nol koma tiga, label hanya untuk yang disetujui\")\nprint(\"bagian disetujui\", round(float(setuju.mean()), 3), \"laju gagal bayar nyata pada yang ditolak\", round(float(y[tolak].mean()), 3))\nfor nama, m in [(\"dilatih pada disetujui saja\", m_sel), (\"dilatih pada semua\", m_all), (\"disetujui ditambah sepuluh persen penjelajahan acak\", m_exp)]:\n    pr = m.predict_proba(X[te])[:, 1]\n    pt = m.predict_proba(X[tolak])[:, 1]\n    print(nama, \"| AUC semua\", round(float(roc_auc_score(y[te], pr)), 3), \"| rata rata prediksi pada yang ditolak\", round(float(pt.mean()), 3), \"| koefisien\", np.round(m.coef_[0], 2).tolist())\nprint(\"jumlah contoh penjelajahan\", int(explor.sum()))",
+              "expected_output_note": "enam puluh ribu pelamar, disetujui bila x1 kurang dari nol koma tiga, label hanya untuk yang disetujui\nbagian disetujui 0.621 laju gagal bayar nyata pada yang ditolak 0.581\ndilatih pada disetujui saja | AUC semua 0.82 | rata rata prediksi pada yang ditolak 0.344 | koefisien [0.76, 0.78]\ndilatih pada semua | AUC semua 0.843 | rata rata prediksi pada yang ditolak 0.589 | koefisien [1.65, 0.76]\ndisetujui ditambah sepuluh persen penjelajahan acak | AUC semua 0.84 | rata rata prediksi pada yang ditolak 0.469 | koefisien [1.14, 0.76]\njumlah contoh penjelajahan 1138",
+              "explanation": "Kode membuat enam puluh ribu pelamar. Pelamar disetujui bila fitur pertama kurang dari nol koma tiga, dan label hanya terlihat untuk yang disetujui. Hubungan sebenarnya melengkung pada fitur pertama. Tiga model regresi logistik dibandingkan: dilatih pada yang disetujui, pada semua, dan pada yang disetujui ditambah sepuluh persen contoh acak dari yang ditolak."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca bias seleksi\n\nSekitar enam puluh dua persen pelamar disetujui, dan laju gagal bayar nyata pada yang ditolak sekitar nol koma lima delapan satu. Model yang dilatih pada yang disetujui saja memprediksi sekitar nol koma tiga empat empat pada yang ditolak, jauh di bawah kenyataan, dan koefisien fitur pertama hanya sekitar nol koma tujuh enam dibanding satu koma enam lima pada model yang dilatih pada semua."
+            },
+            {
+              "type": "text",
+              "markdown": "## Sepuluh persen penjelajahan\n\nDengan tambahan sekitar seribu seratus tiga puluh delapan contoh acak dari yang ditolak, prediksi pada yang ditolak naik menjadi sekitar nol koma empat enam sembilan, dan AUC pada semua pelamar naik dari sekitar nol koma delapan dua menjadi sekitar nol koma delapan empat. Penjelajahan tidak menutup seluruh jarak, tetapi mengurangi bias secara berarti dan harganya sebanding dengan jumlah keputusan yang sengaja dibuat berbeda."
+            },
+            {
+              "type": "text",
+              "markdown": "## Data yang bergeser\n\nHubungan antara fitur dan label juga berubah dari waktu ke waktu. Mengambil seluruh riwayat sebagai sampel menaruh data lama dan baru dengan bobot sama, padahal yang relevan bagi prediksi besok adalah data terbaru."
+            },
+            {
+              "type": "code_example",
+              "filename": "sampling_waktu.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(7)\nT = 20\nper = 2000\ndef data(t):\n    th = 0.12 * t\n    w = np.array([math.cos(th), math.sin(th)])\n    X = r.normal(0, 1, (per, 2))\n    y = ((X @ w + r.normal(0, 0.3, per)) > 0).astype(int)\n    return X, y\nD = [data(t) for t in range(T + 1)]\nXte, yte = D[T]\ndef acc(Xs, ys, w=None):\n    m = LogisticRegression().fit(Xs, ys, sample_weight=w)\n    return float((m.predict(Xte) == yte).mean())\nXa = np.vstack([D[t][0] for t in range(T)])\nya = np.concatenate([D[t][1] for t in range(T)])\numur = np.concatenate([np.full(per, T - 1 - t) for t in range(T)])\nprint(\"dua puluh periode, hubungan fitur dan label berputar pelan, uji pada periode terbaru\")\nprint(\"semua riwayat\", round(acc(Xa, ya), 3))\nfor jendela in [1, 3, 5]:\n    m = umur < jendela\n    print(\"hanya\", jendela, \"periode terakhir\", round(acc(Xa[m], ya[m]), 3))\nfor ph in [2, 4, 8]:\n    print(\"bobot meluruh paruh\", ph, \"periode\", round(acc(Xa, ya, 0.5 ** (umur / ph)), 3))",
+              "expected_output_note": "dua puluh periode, hubungan fitur dan label berputar pelan, uji pada periode terbaru\nsemua riwayat 0.589\nhanya 1 periode terakhir 0.908\nhanya 3 periode terakhir 0.884\nhanya 5 periode terakhir 0.856\nbobot meluruh paruh 2 periode 0.85\nbobot meluruh paruh 4 periode 0.771\nbobot meluruh paruh 8 periode 0.695",
+              "explanation": "Kode membuat dua puluh periode data dengan batas keputusan yang berputar perlahan. Model dilatih dengan tiga cara: seluruh riwayat, hanya beberapa periode terakhir, dan seluruh riwayat dengan bobot yang meluruh menurut umur. Semuanya diuji pada periode terbaru."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa pembobotan per kelompok gagal ketika respons bergantung pada kepuasan itu sendiri?",
+            "options": [
+              "Kelompok terlalu banyak",
+              "Penyebab bias berada pada nilai yang diukur, bukan pada kelompok"
+            ],
+            "answer_index": 1,
+            "explanation": "Taksiran tetap sekitar nol koma delapan lima tujuh dibanding nol koma enam empat.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca jendela dan peluruhan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca jendela dan peluruhan\n\nSeluruh riwayat dengan bobot sama memberi akurasi sekitar nol koma lima sembilan. Hanya satu periode terakhir memberi sekitar nol koma sembilan satu, tiga periode sekitar nol koma delapan delapan, dan lima periode sekitar nol koma delapan enam. Bobot meluruh dengan paruh dua periode memberi sekitar nol koma delapan lima, empat periode sekitar nol koma tujuh tujuh, dan delapan periode sekitar nol koma tujuh."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pertukaran jendela\n\nJendela pendek paling baik pada contoh ini karena pergeserannya stabil dan konstan, sedangkan jendela pendek membuang data yang sebenarnya masih berguna bila pergeserannya lambat atau berbalik. Pilihan jendela atau paruh harus diuji pada periode lanjutan yang tidak dipakai melatih, dan pembagian seperti itu dibahas pada modul pembagian data."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengapa reservoir benar\n\nAlasan reservoir adil dapat dilihat secara induktif. Setelah i butir, tiap butir ada di reservoir dengan peluang k per i. Butir baru masuk dengan peluang k per i tambah satu, dan butir lama bertahan dengan peluang satu dikurangi satu per i tambah satu, sehingga hasil kalinya tetap k per i tambah satu. Pengujian empiris pada contoh tadi tidak membuktikannya, tetapi cukup untuk menangkap versi yang salah."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mencatat keputusan seleksi\n\nBias seleksi bisa dikurangi bila kita mencatat apa yang tidak terlihat. Simpan keputusan sistem lama, skor yang dipakai, dan alasan penolakan, bukan hanya hasil akhir. Catatan itu memungkinkan koreksi berbobot peluang dan evaluasi penjelajahan di kemudian hari. Tanpa catatan, bias seleksi hanya dapat diperkirakan dari asumsi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi, mekanisme seleksi dan respons dibuat dengan rumus yang diketahui, pergeseran konsep berupa rotasi mulus, dan tiap hasil berasal dari satu bangkitan acak sehingga angkanya akan berbeda tipis pada bangkitan lain."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: menyimpan butir terbaru atau awal saja dari aliran; mengira pembobotan dapat memperbaiki bias yang berasal dari nilai itu sendiri; melatih model pada contoh yang lolos seleksi tanpa penjelajahan; dan memakai seluruh riwayat sama rata pada data yang bergeser."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nReservoir memberi peluang sama pada tiap butir aliran. Pembobotan mengoreksi bias respons hanya bila penyebabnya teramati. Seleksi memengaruhi model dan penjelajahan acak mengurangi bias. Data bergeser menuntut jendela atau bobot peluruhan."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa tujuan sepuluh persen penjelajahan acak pada yang ditolak?",
+            "options": [
+              "Memberi label pada wilayah yang tidak pernah dilihat model",
+              "Mempercepat pelatihan"
+            ],
+            "answer_index": 0,
+            "explanation": "Prediksi pada yang ditolak naik dari sekitar nol koma tiga empat ke nol koma empat tujuh.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H3-01-2-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `tingkat_respons(rows)` untuk daftar kamus dengan kunci `g` untuk kelompok dan `r` untuk respons benar atau salah.",
+          "note": "Kembalikan kamus kelompok ke bagian yang merespons, dibulatkan tiga desimal.",
+          "filename": "solution.py",
+          "starter_code": "def tingkat_respons(rows):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "tingkat_respons(r)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "r = [{\"g\": \"a\", \"r\": True}, {\"g\": \"a\", \"r\": False}, {\"g\": \"b\", \"r\": True}]\nassert tingkat_respons(r) == {\"a\": 0.5, \"b\": 1.0}"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "tingkat_respons([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tingkat_respons([]) == {}"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "tingkat_respons([{\"g\": \"x\", \"r\": False}])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tingkat_respons([{\"g\": \"x\", \"r\": False}]) == {\"x\": 0.0}"
+              }
+            ]
+          },
+          "hint": "Hitung jumlah dan jumlah responden per kelompok.",
+          "solution": "def tingkat_respons(rows):\n    jumlah = {}\n    resp = {}\n    for r in rows:\n        g = r[\"g\"]\n        jumlah[g] = jumlah.get(g, 0) + 1\n        resp[g] = resp.get(g, 0) + (1 if r[\"r\"] else 0)\n    return {g: round(resp[g] / jumlah[g], 3) for g in jumlah}",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-01-2-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `bobot_usia(umur, paruh)` yang mengembalikan daftar `0.5 ** (u / paruh)` dibulatkan empat desimal untuk tiap umur.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def bobot_usia(umur, paruh):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bobot_usia([0, 2, 4], 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_usia([0, 2, 4], 2) == [1.0, 0.5, 0.25]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bobot_usia([], 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_usia([], 2) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bobot_usia([1], 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_usia([1], 1) == [0.5]"
+              }
+            ]
+          },
+          "hint": "Setiap paruh waktu, bobot menjadi separuh.",
+          "solution": "def bobot_usia(umur, paruh):\n    return [round(0.5 ** (u / paruh), 4) for u in umur]",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-01-2-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `bobot_pascastrata(populasi, sampel)` untuk dua kamus kelompok ke jumlah.",
+          "note": "Kembalikan kamus kelompok ke bobot, yaitu bagian populasi dibagi bagian sampel, dibulatkan tiga desimal. Kelompok yang tidak ada di sampel dilewati.",
+          "filename": "solution.py",
+          "starter_code": "def bobot_pascastrata(populasi, sampel):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bobot_pascastrata({\"a\": 60, \"b\": 40}, {\"a\": 3...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_pascastrata({\"a\": 60, \"b\": 40}, {\"a\": 30, \"b\": 70}) == {\"a\": 2.0, \"b\": 0.571}"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bobot_pascastrata({\"a\": 60, \"b\": 40}, {\"a\": 0...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_pascastrata({\"a\": 60, \"b\": 40}, {\"a\": 0, \"b\": 10}) == {\"b\": 0.4}"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bobot_pascastrata({\"a\": 1}, {\"a\": 1})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_pascastrata({\"a\": 1}, {\"a\": 1}) == {\"a\": 1.0}"
+              }
+            ]
+          },
+          "hint": "Hitung bagian di populasi dan di sampel lalu bagi.",
+          "solution": "def bobot_pascastrata(populasi, sampel):\n    tp = sum(populasi.values())\n    ts = sum(sampel.values())\n    hasil = {}\n    for g in populasi:\n        if sampel.get(g, 0) > 0:\n            hasil[g] = round((populasi[g] / tp) / (sampel[g] / ts), 3)\n    return hasil",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-01-2-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `reservoir(aliran, k, benih)` yang memakai algoritma R dengan `random.Random(benih)`: simpan `k` butir pertama, lalu untuk butir ke indeks `i` pilih `j = rng.randint(0, i)` dan ganti butir ke `j` bila `j < k`.",
+          "note": "Impor `random` di dalam fungsi.",
+          "filename": "solution.py",
+          "starter_code": "def reservoir(aliran, k, benih):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "len(a)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "a = reservoir(range(100), 10, 1)\nassert len(a) == 10"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "reservoir(range(100), 10, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert a == reservoir(range(100), 10, 1)"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "set(a)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert set(a) <= set(range(100))"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "len(set(a))",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert len(set(a)) == 10"
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "reservoir([1, 2, 3], 5, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert reservoir([1, 2, 3], 5, 0) == [1, 2, 3]"
+              },
+              {
+                "id": 6,
+                "name": "Kasus 6",
+                "label": "reservoir([], 3, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert reservoir([], 3, 0) == []"
+              }
+            ]
+          },
+          "hint": "Hitung indeks dengan enumerate.",
+          "solution": "def reservoir(aliran, k, benih):\n    import random\n    rng = random.Random(benih)\n    res = []\n    for i, x in enumerate(aliran):\n        if i < k:\n            res.append(x)\n        else:\n            j = rng.randint(0, i)\n            if j < k:\n                res[j] = x\n    return res",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang salah dari mengganti butir acak dengan peluang setengah pada aliran?",
+          "code": null,
+          "options": [
+            {
+              "label": "Peluang terpilih condong ke butir terbaru sehingga sampel tidak seragam",
+              "description": ""
+            },
+            {
+              "label": "Terlalu lambat",
+              "description": ""
+            },
+            {
+              "label": "Butir awal selalu terpilih",
+              "description": ""
+            },
+            {
+              "label": "Memori habis",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Terbaru.",
+          "explanation": "Butir akhir sekitar empat puluh persen, butir awal sekitar satu persen."
+        },
+        {
+          "q": "Mengapa pembobotan per kelompok gagal ketika respons bergantung pada kepuasan itu sendiri?",
+          "code": null,
+          "options": [
+            {
+              "label": "Penyebab bias berada pada nilai yang diukur, bukan pada kelompok",
+              "description": ""
+            },
+            {
+              "label": "Kelompok terlalu banyak",
+              "description": ""
+            },
+            {
+              "label": "Responden terlalu sedikit",
+              "description": ""
+            },
+            {
+              "label": "Bobot negatif",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Nilai itu sendiri.",
+          "explanation": "Taksiran tetap sekitar nol koma delapan lima tujuh dibanding nol koma enam empat."
+        },
+        {
+          "q": "Apa tujuan sepuluh persen penjelajahan acak pada yang ditolak?",
+          "code": null,
+          "options": [
+            {
+              "label": "Memberi label pada wilayah yang tidak pernah dilihat model",
+              "description": ""
+            },
+            {
+              "label": "Mempercepat pelatihan",
+              "description": ""
+            },
+            {
+              "label": "Mengurangi fitur",
+              "description": ""
+            },
+            {
+              "label": "Menaikkan persetujuan",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Wilayah buta.",
+          "explanation": "Prediksi pada yang ditolak naik dari sekitar nol koma tiga empat ke nol koma empat tujuh."
+        },
+        {
+          "q": "Mengapa jendela satu periode terakhir terbaik pada contoh data bergeser?",
+          "code": null,
+          "options": [
+            {
+              "label": "Hubungan berputar mulus dan konstan sehingga data lama menyesatkan",
+              "description": ""
+            },
+            {
+              "label": "Data lama salah",
+              "description": ""
+            },
+            {
+              "label": "Jendela pendek selalu terbaik",
+              "description": ""
+            },
+            {
+              "label": "Model lebih sederhana",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Pergeseran.",
+          "explanation": "Akurasi sekitar nol koma sembilan satu dibanding nol koma lima sembilan untuk seluruh riwayat."
+        },
+        {
+          "q": "Apa yang tetap perlu dilakukan walau memilih jendela yang baik?",
+          "code": null,
+          "options": [
+            {
+              "label": "Menguji pilihan pada periode lanjutan yang tidak dipakai melatih",
+              "description": ""
+            },
+            {
+              "label": "Menghapus data lama",
+              "description": ""
+            },
+            {
+              "label": "Menambah fitur",
+              "description": ""
+            },
+            {
+              "label": "Mengabaikan pergeseran",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Uji lanjutan.",
+          "explanation": "Pilihan jendela bisa berubah bila pergeseran melambat atau berbalik."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menyimpan hanya butir terbaru atau butir awal dari aliran. Lebih baik: Pakai sampling reservoir agar tiap butir memiliki peluang sama.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menyimpan hanya butir terbaru atau butir awal dari aliran.",
+          "fix": "Pakai sampling reservoir agar tiap butir memiliki peluang sama."
+        },
+        {
+          "mistake": "Mengira pembobotan dapat memperbaiki bias yang berasal dari nilai yang diukur.",
+          "fix": "Bandingkan responden dengan populasi dan laporkan keterbatasannya."
+        },
+        {
+          "mistake": "Memakai seluruh riwayat sama rata pada data yang bergeser.",
+          "fix": "Uji jendela dan paruh peluruhan pada periode lanjutan."
+        }
+      ],
+      "summary": [
+        "Reservoir memberi peluang seragam pada setiap butir aliran dengan memori tetap.",
+        "Pembobotan hanya memperbaiki bias yang dijelaskan oleh variabel teramati.",
+        "Model yang dilatih pada contoh lolos seleksi meleset pada yang ditolak, dan penjelajahan acak mengurangi bias.",
+        "Pada data bergeser, jendela atau bobot peluruhan dipilih dengan uji periode lanjutan."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Sampling untuk aliran, bias seleksi, dan data yang berubah"
+          },
+          {
+            "type": "text",
+            "source": "Kode menguji tiga cara menjaga sepuluh butir dari aliran seratus butir dalam delapan ribu ulangan: algoritma reservoir, menyimpan sepuluh pertama, dan mengganti butir acak dengan peluang setengah setiap kali. Kode menghitung seberapa sering tiap posisi terpilih."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nn, k, runs = 100, 10, 8000\ndef r_klasik(rng):\n    res = list(range(k))\n    for i in range(k, n):\n        j = rng.randint(0, i)\n        if j < k:\n            res[j] = i\n    return res\ndef pertama(rng):\n    return list(range(k))\ndef separuh(rng):\n    res = list(range(k))\n    for i in range(k, n):\n        if rng.random() < 0.5:\n            res[rng.randrange(k)] = i\n    return res\nprint(\"aliran seratus butir, reservoir sepuluh, delapan ribu ulangan; peluang ideal tiap butir\", k / n)\nfor nama, f in [(\"algoritma R\", r_klasik), (\"simpan sepuluh pertama\", pertama), (\"ganti dengan peluang setengah\", separuh)]:\n    rng = random.Random(1)\n    hitung = np.zeros(n)\n    for _ in range(runs):\n        for i in f(rng):\n            hitung[i] += 1\n    fr = hitung / runs\n    print(nama, \"| awal\", round(float(fr[:10].mean()), 3), \"| tengah\", round(float(fr[45:55].mean()), 3), \"| akhir\", round(float(fr[-10:].mean()), 3), \"| terkecil\", round(float(fr.min()), 3), \"| terbesar\", round(float(fr.max()), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat empat ratus ribu pengguna dari dua kelompok dengan tingkat kepuasan berbeda. Dua skenario respons dibandingkan: peluang menjawab bergantung pada kelompok, dan bergantung pada kepuasan itu sendiri. Untuk tiap skenario kode menghitung rata rata responden dan rata rata setelah dibobot per kelompok, lalu mengulang dengan hanya tiga ratus responden."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(5)\nN = 400000\ng = r.random(N) < 0.6\npuas = np.where(g, r.random(N) < 0.8, r.random(N) < 0.4)\nbenar = float(puas.mean())\ndef hasil(resp, nama):\n    ix = np.flatnonzero(resp)\n    naif = float(puas[ix].mean())\n    pa = g.mean()\n    pb = 1 - pa\n    ma = puas[ix][g[ix]].mean()\n    mb = puas[ix][~g[ix]].mean()\n    bobot = float(pa * ma + pb * mb)\n    print(nama, \"| responden\", len(ix), \"| naif\", round(naif, 3), \"| pascastrata\", round(bobot, 3))\nprint(\"empat ratus ribu pengguna, kelompok A 60 persen puas 0,8, kelompok B puas 0,4, rata rata benar\", round(benar, 3))\nresp1 = np.where(g, r.random(N) < 0.5, r.random(N) < 0.1)\nhasil(resp1, \"respons bergantung pada kelompok\")\nresp2 = np.where(puas, r.random(N) < 0.4, r.random(N) < 0.1)\nhasil(resp2, \"respons bergantung pada kepuasan\")\nkecil = np.zeros(N, dtype=bool)\nkecil[np.flatnonzero(resp2)[:300]] = True\nhasil(kecil, \"respons bergantung pada kepuasan, tiga ratus responden\")"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat enam puluh ribu pelamar. Pelamar disetujui bila fitur pertama kurang dari nol koma tiga, dan label hanya terlihat untuk yang disetujui. Hubungan sebenarnya melengkung pada fitur pertama. Tiga model regresi logistik dibandingkan: dilatih pada yang disetujui, pada semua, dan pada yang disetujui ditambah sepuluh persen contoh acak dari yang ditolak."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nr = np.random.default_rng(6)\nn = 60000\nx1 = r.normal(0, 1, n)\nx2 = r.normal(0, 1, n)\np = 1 / (1 + np.exp(-(-1.5 + 0.8 * x1 + 1.2 * np.maximum(x1, 0) ** 2 + 0.8 * x2)))\ny = (r.random(n) < p).astype(int)\nX = np.column_stack([x1, x2])\nsetuju = x1 < 0.3\ntr = np.arange(n) % 2 == 0\nte = ~tr\ndef fit(mask):\n    return LogisticRegression().fit(X[mask], y[mask])\nm_sel = fit(tr & setuju)\nm_all = fit(tr)\nexplor = tr & ~setuju & (r.random(n) < 0.1)\nm_exp = fit((tr & setuju) | explor)\ntolak = te & ~setuju\nprint(\"enam puluh ribu pelamar, disetujui bila x1 kurang dari nol koma tiga, label hanya untuk yang disetujui\")\nprint(\"bagian disetujui\", round(float(setuju.mean()), 3), \"laju gagal bayar nyata pada yang ditolak\", round(float(y[tolak].mean()), 3))\nfor nama, m in [(\"dilatih pada disetujui saja\", m_sel), (\"dilatih pada semua\", m_all), (\"disetujui ditambah sepuluh persen penjelajahan acak\", m_exp)]:\n    pr = m.predict_proba(X[te])[:, 1]\n    pt = m.predict_proba(X[tolak])[:, 1]\n    print(nama, \"| AUC semua\", round(float(roc_auc_score(y[te], pr)), 3), \"| rata rata prediksi pada yang ditolak\", round(float(pt.mean()), 3), \"| koefisien\", np.round(m.coef_[0], 2).tolist())\nprint(\"jumlah contoh penjelajahan\", int(explor.sum()))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat dua puluh periode data dengan batas keputusan yang berputar perlahan. Model dilatih dengan tiga cara: seluruh riwayat, hanya beberapa periode terakhir, dan seluruh riwayat dengan bobot yang meluruh menurut umur. Semuanya diuji pada periode terbaru."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(7)\nT = 20\nper = 2000\ndef data(t):\n    th = 0.12 * t\n    w = np.array([math.cos(th), math.sin(th)])\n    X = r.normal(0, 1, (per, 2))\n    y = ((X @ w + r.normal(0, 0.3, per)) > 0).astype(int)\n    return X, y\nD = [data(t) for t in range(T + 1)]\nXte, yte = D[T]\ndef acc(Xs, ys, w=None):\n    m = LogisticRegression().fit(Xs, ys, sample_weight=w)\n    return float((m.predict(Xte) == yte).mean())\nXa = np.vstack([D[t][0] for t in range(T)])\nya = np.concatenate([D[t][1] for t in range(T)])\numur = np.concatenate([np.full(per, T - 1 - t) for t in range(T)])\nprint(\"dua puluh periode, hubungan fitur dan label berputar pelan, uji pada periode terbaru\")\nprint(\"semua riwayat\", round(acc(Xa, ya), 3))\nfor jendela in [1, 3, 5]:\n    m = umur < jendela\n    print(\"hanya\", jendela, \"periode terakhir\", round(acc(Xa[m], ya[m]), 3))\nfor ph in [2, 4, 8]:\n    print(\"bobot meluruh paruh\", ph, \"periode\", round(acc(Xa, ya, 0.5 ** (umur / ph)), 3))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H3-01-3",
+      "title": "Menilai sampel: keterwakilan, ketidakpastian, kejadian langka, dan anggaran label",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Memeriksa keterwakilan sampel dengan selisih terstandar dan jarak distribusi",
+        "Menguji cakupan selang kepercayaan bootstrap pada data condong",
+        "Menghitung ukuran sampel untuk mendapat cukup contoh kejadian langka",
+        "Membagi anggaran label dengan stratifikasi menurut keyakinan model"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Apakah sampel mewakili",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Apakah sampel mewakili\n\nSetelah sampel diambil, kita perlu memeriksa apakah ia mewakili populasi yang dimaksud, selagi masih bisa diperbaiki. Pemeriksaan sederhana membandingkan sebaran variabel yang diketahui pada sampel dan pada populasi. Dua ukuran yang sering dipakai adalah selisih terstandar untuk variabel numerik dan jarak total variasi untuk variabel kategori."
+            },
+            {
+              "type": "code_example",
+              "filename": "keterwakilan.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(8)\nN = 200000\numur = r.normal(35, 10, N)\npendapatan = r.lognormal(math.log(5), 0.6, N)\nkota = r.choice(4, N, p=[0.4, 0.3, 0.2, 0.1])\ndef smd(a, b):\n    s = math.sqrt((a.var() + b.var()) / 2)\n    return float((a.mean() - b.mean()) / s)\ndef tvd(a, b):\n    pa = np.bincount(a, minlength=4) / len(a)\n    pb = np.bincount(b, minlength=4) / len(b)\n    return float(0.5 * np.abs(pa - pb).sum())\nacak = r.choice(N, 2000, replace=False)\nrank = pendapatan.argsort().argsort() / N\nbobot = rank ** 3\nbobot = bobot / bobot.sum()\nmudah = r.choice(N, 2000, replace=False, p=bobot)\nprint(\"populasi dua ratus ribu, sampel dua ribu; selisih terstandar diatas nol koma satu ditandai\")\nprint(\"sampel | SMD umur | SMD pendapatan | TVD kota\")\nfor nama, s in [(\"acak\", acak), (\"kemudahan, condong pendapatan tinggi\", mudah)]:\n    print(nama, round(smd(umur[s], umur), 3), round(smd(pendapatan[s], pendapatan), 3), round(tvd(kota[s], kota), 3))\nprint(\"pendapatan rata rata populasi\", round(float(pendapatan.mean()), 2), \"acak\", round(float(pendapatan[acak].mean()), 2), \"kemudahan\", round(float(pendapatan[mudah].mean()), 2))",
+              "expected_output_note": "populasi dua ratus ribu, sampel dua ribu; selisih terstandar diatas nol koma satu ditandai\nsampel | SMD umur | SMD pendapatan | TVD kota\nacak 0.009 -0.013 0.006\nkemudahan, condong pendapatan tinggi 0.022 0.981 0.03\npendapatan rata rata populasi 5.98 acak 5.93 kemudahan 10.34",
+              "explanation": "Kode membuat populasi dua ratus ribu dengan umur, pendapatan, dan kota. Dua sampel dua ribu dibandingkan: acak dan kemudahan yang condong pada pendapatan tinggi. Kode menghitung selisih terstandar umur dan pendapatan, jarak total variasi kota, dan rata rata pendapatan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca keterwakilan\n\nSampel acak memiliki selisih terstandar umur sekitar nol koma nol nol sembilan dan pendapatan sekitar minus nol koma nol satu tiga, jarak total variasi kota sekitar nol koma nol nol enam, semuanya jauh di bawah ambang kebiasaan nol koma satu. Sampel kemudahan lolos pada umur, sekitar nol koma nol dua dua, dan kota, sekitar nol koma nol tiga, tetapi selisih terstandar pendapatan sekitar nol koma sembilan delapan satu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Akibat bagi taksiran\n\nRata rata pendapatan populasi sekitar lima koma sembilan delapan. Sampel acak memberi sekitar lima koma sembilan tiga, sedangkan sampel kemudahan sekitar sepuluh koma tiga empat, hampir dua kali lipat. Perhatikan bahwa sampel kemudahan tampak wajar pada dua variabel dan hanya gagal pada variabel yang menyebabkan seleksi, sehingga pemeriksaan harus mencakup variabel yang berkaitan dengan cara memilih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ketidakpastian dengan bootstrap\n\nSatu sampel memberi satu taksiran, dan kita ingin tahu seberapa jauh taksiran itu bisa meleset. Bootstrap mengambil ulang sampel dengan pengembalian dari sampel itu sendiri, menghitung statistik pada tiap ulangan, dan memakai sebaran hasilnya sebagai selang. Cara ini berlaku untuk statistik yang rumus galatnya sulit, seperti median."
+            },
+            {
+              "type": "code_example",
+              "filename": "bootstrap.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(9)\npop = r.lognormal(0, 1, 200000)\nmu = float(pop.mean())\nmed = float(np.median(pop))\nn = 50\nB = 400\nreps = 500\nhit = {\"normal rata rata\": 0, \"bootstrap rata rata\": 0, \"bootstrap median\": 0}\nlebar = {k: [] for k in hit}\nfor _ in range(reps):\n    s = r.choice(pop, n, replace=False)\n    se = s.std(ddof=1) / math.sqrt(n)\n    lo, hi = s.mean() - 1.96 * se, s.mean() + 1.96 * se\n    hit[\"normal rata rata\"] += lo <= mu <= hi\n    lebar[\"normal rata rata\"].append(hi - lo)\n    bs = s[r.integers(0, n, (B, n))]\n    bm = bs.mean(axis=1)\n    lo, hi = np.percentile(bm, [2.5, 97.5])\n    hit[\"bootstrap rata rata\"] += lo <= mu <= hi\n    lebar[\"bootstrap rata rata\"].append(hi - lo)\n    bd = np.median(bs, axis=1)\n    lo, hi = np.percentile(bd, [2.5, 97.5])\n    hit[\"bootstrap median\"] += lo <= med <= hi\n    lebar[\"bootstrap median\"].append(hi - lo)\nprint(\"populasi lognormal condong, rata rata\", round(mu, 3), \"median\", round(med, 3), \"n\", n, \"ulangan\", reps)\nfor k in hit:\n    print(k, \"| cakupan\", round(hit[k] / reps, 3), \"| lebar rata rata\", round(float(np.mean(lebar[k])), 3))",
+              "expected_output_note": "populasi lognormal condong, rata rata 1.657 median 1.001 n 50 ulangan 500\nnormal rata rata | cakupan 0.884 | lebar rata rata 1.108\nbootstrap rata rata | cakupan 0.88 | lebar rata rata 1.073\nbootstrap median | cakupan 0.95 | lebar rata rata 0.71",
+              "explanation": "Kode menarik lima ratus sampel berukuran lima puluh dari populasi lognormal yang condong. Untuk tiap sampel kode menghitung selang rata rata dengan pendekatan normal, selang rata rata dengan bootstrap, dan selang median dengan bootstrap, lalu menghitung seberapa sering selang memuat nilai sebenarnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca cakupan\n\nSelang yang jujur untuk tingkat sembilan puluh lima persen seharusnya memuat nilai sebenarnya sekitar sembilan puluh lima persen kali. Selang rata rata dengan pendekatan normal memuat sekitar delapan puluh delapan koma empat persen, dan bootstrap rata rata sekitar delapan puluh delapan persen. Selang median dengan bootstrap memuat sekitar sembilan puluh lima persen dengan lebar sekitar nol koma tujuh satu."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang ditunjukkan sampel kemudahan pada contoh keterwakilan?",
+            "options": [
+              "Tampak wajar pada umur dan kota tetapi sangat berbeda pada pendapatan yang menyebabkan seleksi",
+              "Meleset pada semua variabel"
+            ],
+            "answer_index": 0,
+            "explanation": "Selisih terstandar pendapatan sekitar nol koma sembilan delapan satu.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Pelajaran dari cakupan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Pelajaran dari cakupan\n\nPada data condong dan sampel hanya lima puluh, kedua selang rata rata terlalu optimistis, karena rata rata dipengaruhi nilai ekstrem yang jarang tertangkap sampel kecil. Bootstrap bukan sihir: ia hanya sebaik sampel awalnya. Periksa cakupan lewat simulasi bila keputusan bergantung pada selang, dan pertimbangkan statistik yang lebih tangguh seperti median bila datanya condong."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kejadian langka\n\nBila yang dicari kejadian langka, seperti penipuan atau penyakit, sampel acak harus cukup besar agar memuat contoh positif. Harapan sederhana adalah ukuran dikali laju, tetapi memenuhi harapan baru memberi peluang sekitar separuh untuk benar benar mendapat sebanyak itu."
+            },
+            {
+              "type": "code_example",
+              "filename": "kejadian_langka.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom scipy.stats import binom\nr = np.random.default_rng(10)\nk = 30\nprint(\"berapa baris yang perlu diambil agar mendapat setidaknya tiga puluh contoh positif\")\nprint(\"laju | n untuk harapan tiga puluh | peluang cukup di n itu | n untuk peluang sembilan puluh lima persen | cek simulasi\")\nfor p in [0.05, 0.01, 0.001]:\n    n1 = math.ceil(k / p)\n    pr = float(binom.sf(k - 1, n1, p))\n    lo, hi = n1, n1 * 4\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if binom.sf(k - 1, mid, p) >= 0.95:\n            hi = mid\n        else:\n            lo = mid + 1\n    sim = float((r.binomial(lo, p, 20000) >= k).mean())\n    print(p, n1, round(pr, 3), lo, round(sim, 3))",
+              "expected_output_note": "berapa baris yang perlu diambil agar mendapat setidaknya tiga puluh contoh positif\nlaju | n untuk harapan tiga puluh | peluang cukup di n itu | n untuk peluang sembilan puluh lima persen | cek simulasi\n0.05 600 0.526 786 0.949\n0.01 3000 0.525 3949 0.951\n0.001 30000 0.524 39536 0.949",
+              "explanation": "Kode menghitung untuk tiga laju kejadian, yaitu lima persen, satu persen, dan satu per seribu, ukuran sampel yang berharap memuat tiga puluh positif, peluang benar benar memuat setidaknya tiga puluh pada ukuran itu, dan ukuran terkecil untuk peluang sembilan puluh lima persen, lalu memeriksanya lewat simulasi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca ukuran sampel\n\nUntuk laju lima persen, enam ratus baris berharap memuat tiga puluh positif, tetapi peluang benar benar mendapatkannya hanya sekitar lima puluh dua persen. Untuk peluang sembilan puluh lima persen dibutuhkan sekitar tujuh ratus delapan puluh enam baris. Untuk laju satu persen dibutuhkan sekitar tiga ribu sembilan ratus empat puluh sembilan, dan untuk satu per seribu sekitar tiga puluh sembilan ribu lima ratus tiga puluh enam."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti hasilnya\n\nUkuran yang dibutuhkan kira kira sepuluh kali lebih besar tiap kali lajunya turun sepuluh kali, dan sekitar tiga puluh satu persen lebih besar dari sekadar harapan bila kita ingin hampir pasti. Simulasi memberi peluang sekitar sembilan puluh lima persen, sesuai hitungan. Karena itu, untuk kejadian sangat langka, sampel acak seragam hampir selalu terlalu mahal dan stratifikasi atau oversampling dengan bobot menjadi pilihan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Anggaran label\n\nMemberi label itu mahal, jadi pertanyaan yang sama muncul untuk label: item mana yang dilabeli? Untuk menaksir laju salah model, kita bisa memilih item menurut keyakinan model. Item yakin jarang salah, item ragu sering salah, dan membagi anggaran label ke strata keyakinan dapat menurunkan variasi taksiran."
+            },
+            {
+              "type": "code_example",
+              "filename": "anggaran_label.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(11)\nN = 100000\nkel = r.choice(3, N, p=[0.6, 0.3, 0.1])\ngal_p = np.array([0.02, 0.15, 0.4])\nsalah = (r.random(N) < gal_p[kel]).astype(int)\nbenar = float(salah.mean())\nn = 300\ndef acak():\n    idx = r.choice(N, n, replace=False)\n    return float(salah[idx].mean())\ndef prop():\n    m = 0.0\n    for c, a in zip(range(3), [180, 90, 30]):\n        i = np.flatnonzero(kel == c)\n        m += len(i) / N * float(salah[r.choice(i, a, replace=False)].mean())\n    return m\ndef neyman():\n    sd = np.sqrt(gal_p * (1 - gal_p))\n    bagian = np.array([np.sum(kel == c) for c in range(3)]) / N\n    a = sd * bagian\n    alok = np.maximum(2, np.round(n * a / a.sum()).astype(int))\n    m = 0.0\n    for c in range(3):\n        i = np.flatnonzero(kel == c)\n        m += len(i) / N * float(salah[r.choice(i, int(alok[c]), replace=False)].mean())\n    return m, alok.tolist()\ndef hanya_rendah():\n    i = np.flatnonzero(kel == 2)\n    return float(salah[r.choice(i, n, replace=False)].mean())\na = [acak() for _ in range(3000)]\np = [prop() for _ in range(3000)]\nnm = [neyman()[0] for _ in range(3000)]\nh = [hanya_rendah() for _ in range(3000)]\nprint(\"seratus ribu prediksi, tiga kelompok keyakinan, laju salah nyata\", round(benar, 4), \"anggaran label\", n)\nprint(\"alokasi Neyman\", neyman()[1])\nfor nama, v in [(\"acak sederhana\", a), (\"stratifikasi proporsional\", p), (\"stratifikasi Neyman\", nm), (\"hanya keyakinan rendah\", h)]:\n    print(nama, \"| rata rata taksiran\", round(float(np.mean(v)), 4), \"| simpangan\", round(float(np.std(v)), 4))",
+              "expected_output_note": "seratus ribu prediksi, tiga kelompok keyakinan, laju salah nyata 0.096 anggaran label 300\nalokasi Neyman [105, 134, 61]\nacak sederhana | rata rata taksiran 0.0958 | simpangan 0.0171\nstratifikasi proporsional | rata rata taksiran 0.0958 | simpangan 0.0159\nstratifikasi Neyman | rata rata taksiran 0.096 | simpangan 0.0135\nhanya keyakinan rendah | rata rata taksiran 0.3964 | simpangan 0.0276",
+              "explanation": "Kode membuat seratus ribu prediksi dalam tiga kelompok keyakinan dengan laju salah dua, lima belas, dan empat puluh persen. Dengan anggaran tiga ratus label, empat cara dibandingkan dalam tiga ribu ulangan: acak sederhana, stratifikasi proporsional, stratifikasi dengan alokasi Neyman, dan hanya melabeli kelompok keyakinan rendah."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa selang rata rata pada contoh bootstrap mencakup kurang dari sembilan puluh lima persen?",
+            "options": [
+              "Bootstrap salah rumus",
+              "Data condong dan sampel kecil sehingga nilai ekstrem jarang tertangkap"
+            ],
+            "answer_index": 1,
+            "explanation": "Cakupan sekitar delapan puluh delapan persen untuk rata rata.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca anggaran label",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca anggaran label\n\nLaju salah sebenarnya sekitar nol koma nol sembilan enam. Acak sederhana memberi simpangan sekitar nol koma nol satu tujuh satu, stratifikasi proporsional sekitar nol koma nol satu lima sembilan, dan alokasi Neyman, yang memberi lebih banyak label pada kelompok yang lebih bervariasi, yaitu seratus lima, seratus tiga puluh empat, dan enam puluh satu, sekitar nol koma nol satu tiga lima."
+            },
+            {
+              "type": "text",
+              "markdown": "## Jebakan melabeli yang ragu saja\n\nMelabeli hanya item keyakinan rendah memang efisien untuk melatih ulang, tetapi sebagai taksiran laju salah ia menyesatkan: hasilnya sekitar nol koma tiga sembilan enam, jauh dari nol koma nol sembilan enam. Tujuan melabeli menentukan caranya. Untuk melatih, pilih yang paling informatif. Untuk menaksir kinerja, pilih dengan peluang yang diketahui dan beri bobot."
+            },
+            {
+              "type": "text",
+              "markdown": "## Melaporkan sampel\n\nLaporan yang baik tentang sebuah sampel mencatat populasi yang dimaksud, cara memilih, ukuran, tanggal pengambilan, bagian yang tidak terjangkau, dan hasil pemeriksaan keterwakilan. Dengan catatan itu, orang lain bisa menilai apakah hasilnya berlaku bagi pertanyaan mereka. Tanpa catatan itu, sampel yang baik pun tidak bisa dipercaya, karena pembaca tidak punya dasar untuk membedakannya dari sampel kemudahan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Dari sampling ke pembagian data\n\nSemua pemeriksaan di pelajaran ini akan dipakai lagi saat data dibagi menjadi data latih, validasi, dan uji. Bila bagian uji tidak mewakili populasi tempat model akan bekerja, metrik uji hanya mengukur sampel itu. Karena itu, modul tentang pembagian data dan kebocoran data nanti memakai kembali gagasan selisih terstandar, stratifikasi, dan pembobotan yang baru kamu lihat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi, populasi lognormal dan kelompok keyakinan dibuat dengan parameter yang dipilih, dan tiap hasil berasal dari bangkitan acak tertentu. Alokasi Neyman mengandaikan laju salah per kelompok diketahui, padahal di praktik perlu ditaksir dulu dari sampel awal."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: memeriksa keterwakilan hanya pada variabel yang tampak wajar; memercayai selang kepercayaan tanpa memeriksa cakupannya pada data condong; memakai harapan sebagai ukuran sampel kejadian langka; dan menaksir kinerja model dari item yang dipilih karena ragu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nKeterwakilan diperiksa dengan selisih terstandar dan jarak distribusi pada variabel penyebab seleksi. Bootstrap perlu diperiksa cakupannya. Kejadian langka butuh ukuran jauh di atas harapan. Anggaran label dibagi menurut strata dan dibobot sesuai peluang."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa ukuran sampel berharap tiga puluh positif belum cukup?",
+            "options": [
+              "Peluang benar benar mendapat tiga puluh hanya sekitar separuh",
+              "Tiga puluh terlalu sedikit"
+            ],
+            "answer_index": 0,
+            "explanation": "Pada ukuran itu peluangnya sekitar lima puluh dua persen.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H3-01-3-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `ukuran_sampel_kejadian(p, k)` yang mengembalikan ukuran sampel terkecil dengan harapan setidaknya `k` kejadian, yaitu `ceil(k / p)`.",
+          "note": "Gunakan `round(k / p, 9)` sebelum pembulatan ke atas untuk menghindari galat desimal, dan kembalikan `None` bila `p` tidak positif. Impor `math` di dalam fungsi.",
+          "filename": "solution.py",
+          "starter_code": "def ukuran_sampel_kejadian(p, k):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "ukuran_sampel_kejadian(0.01, 30)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ukuran_sampel_kejadian(0.01, 30) == 3000"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "ukuran_sampel_kejadian(0.5, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ukuran_sampel_kejadian(0.5, 10) == 20"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "ukuran_sampel_kejadian(1, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ukuran_sampel_kejadian(1, 5) == 5"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "ukuran_sampel_kejadian(0, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ukuran_sampel_kejadian(0, 5) is None"
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "ukuran_sampel_kejadian(0.3, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ukuran_sampel_kejadian(0.3, 10) == 34"
+              }
+            ]
+          },
+          "hint": "Bulatkan ke atas setelah pembagian.",
+          "solution": "def ukuran_sampel_kejadian(p, k):\n    import math\n    if p <= 0:\n        return None\n    return math.ceil(round(k / p, 9))",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-01-3-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `estimasi_stratifikasi(strata)` untuk kamus nama strata ke pasangan `(ukuran_populasi, rata_sampel)`.",
+          "note": "Kembalikan rata rata berbobot ukuran populasi, dibulatkan empat desimal, dan `None` bila total ukuran nol.",
+          "filename": "solution.py",
+          "starter_code": "def estimasi_stratifikasi(strata):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "estimasi_stratifikasi({\"a\": (70, 40), \"b\": (3...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert estimasi_stratifikasi({\"a\": (70, 40), \"b\": (30, 60)}) == 46.0"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "estimasi_stratifikasi({})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert estimasi_stratifikasi({}) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "estimasi_stratifikasi({\"a\": (0, 1)})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert estimasi_stratifikasi({\"a\": (0, 1)}) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "estimasi_stratifikasi({\"a\": (1, 2)})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert estimasi_stratifikasi({\"a\": (1, 2)}) == 2.0"
+              }
+            ]
+          },
+          "hint": "Jumlahkan ukuran kali rata rata lalu bagi dengan jumlah ukuran.",
+          "solution": "def estimasi_stratifikasi(strata):\n    total = sum(n for n, m in strata.values())\n    if total == 0:\n        return None\n    return round(sum(n * m for n, m in strata.values()) / total, 4)",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-01-3-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `smd(a, b)` untuk dua daftar angka.",
+          "note": "Kembalikan selisih rata rata dibagi akar rata rata dua varians populasi, dibulatkan tiga desimal. Kembalikan `None` bila ada daftar kosong dan `0.0` bila penyebutnya nol. Impor `math` di dalam fungsi.",
+          "filename": "solution.py",
+          "starter_code": "def smd(a, b):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "smd([1, 2, 3], [1, 2, 3])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert smd([1, 2, 3], [1, 2, 3]) == 0.0"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "smd([2, 4], [1, 3])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert smd([2, 4], [1, 3]) == 1.0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "smd([], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert smd([], [1]) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "smd([5, 5], [5, 5])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert smd([5, 5], [5, 5]) == 0.0"
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "smd([10, 12], [1, 3])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert smd([10, 12], [1, 3]) == 9.0"
+              }
+            ]
+          },
+          "hint": "Varians populasi dibagi dengan jumlah data, bukan jumlah dikurangi satu.",
+          "solution": "def smd(a, b):\n    import math\n    if not a or not b:\n        return None\n    ma = sum(a) / len(a)\n    mb = sum(b) / len(b)\n    va = sum((x - ma) ** 2 for x in a) / len(a)\n    vb = sum((x - mb) ** 2 for x in b) / len(b)\n    s = math.sqrt((va + vb) / 2)\n    if s == 0:\n        return 0.0\n    return round((ma - mb) / s, 3)",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-01-3-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `selang_bootstrap(nilai, benih, b, alpha)` yang mengembalikan pasangan `(bawah, atas)` dari rata rata bootstrap.",
+          "note": "Pakai `random.Random(benih)`, ambil `b` sampel dengan pengembalian berukuran sama, urutkan rata ratanya, lalu ambil indeks `int(alpha / 2 * b)` dan `min(b - 1, int((1 - alpha / 2) * b))`. Kembalikan `None` bila `nilai` kosong. Impor `random` di dalam fungsi.",
+          "filename": "solution.py",
+          "starter_code": "def selang_bootstrap(nilai, benih, b, alpha):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "selang_bootstrap([5, 5, 5], 1, 100, 0.05)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selang_bootstrap([5, 5, 5], 1, 100, 0.05) == (5.0, 5.0)"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "selang_bootstrap([], 1, 10, 0.05)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selang_bootstrap([], 1, 10, 0.05) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "assert",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "lo, hi = selang_bootstrap(list(range(100)), 1, 500, 0.05)\nassert lo <= hi"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "assert",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert lo < 49.5 < hi"
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "assert",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hi - lo < 15"
+              }
+            ]
+          },
+          "hint": "Pilih indeks sampel dengan rng.randrange(n).",
+          "solution": "def selang_bootstrap(nilai, benih, b, alpha):\n    import random\n    if not nilai:\n        return None\n    rng = random.Random(benih)\n    n = len(nilai)\n    rata = []\n    for _ in range(b):\n        s = [nilai[rng.randrange(n)] for _ in range(n)]\n        rata.append(sum(s) / n)\n    rata.sort()\n    lo = rata[int(alpha / 2 * b)]\n    hi = rata[min(b - 1, int((1 - alpha / 2) * b))]\n    return lo, hi",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang ditunjukkan sampel kemudahan pada contoh keterwakilan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Tampak wajar pada umur dan kota tetapi sangat berbeda pada pendapatan yang menyebabkan seleksi",
+              "description": ""
+            },
+            {
+              "label": "Meleset pada semua variabel",
+              "description": ""
+            },
+            {
+              "label": "Sama dengan sampel acak",
+              "description": ""
+            },
+            {
+              "label": "Terlalu kecil",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Variabel penyebab.",
+          "explanation": "Selisih terstandar pendapatan sekitar nol koma sembilan delapan satu."
+        },
+        {
+          "q": "Mengapa selang rata rata pada contoh bootstrap mencakup kurang dari sembilan puluh lima persen?",
+          "code": null,
+          "options": [
+            {
+              "label": "Data condong dan sampel kecil sehingga nilai ekstrem jarang tertangkap",
+              "description": ""
+            },
+            {
+              "label": "Bootstrap salah rumus",
+              "description": ""
+            },
+            {
+              "label": "Sampel terlalu besar",
+              "description": ""
+            },
+            {
+              "label": "Populasi normal",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Condong.",
+          "explanation": "Cakupan sekitar delapan puluh delapan persen untuk rata rata."
+        },
+        {
+          "q": "Mengapa ukuran sampel berharap tiga puluh positif belum cukup?",
+          "code": null,
+          "options": [
+            {
+              "label": "Peluang benar benar mendapat tiga puluh hanya sekitar separuh",
+              "description": ""
+            },
+            {
+              "label": "Tiga puluh terlalu sedikit",
+              "description": ""
+            },
+            {
+              "label": "Laju terlalu tinggi",
+              "description": ""
+            },
+            {
+              "label": "Sampel harus acak",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Separuh.",
+          "explanation": "Pada ukuran itu peluangnya sekitar lima puluh dua persen."
+        },
+        {
+          "q": "Apa keuntungan alokasi Neyman pada anggaran label?",
+          "code": null,
+          "options": [
+            {
+              "label": "Memberi lebih banyak label pada kelompok yang lebih bervariasi sehingga simpangan turun",
+              "description": ""
+            },
+            {
+              "label": "Menghapus bias",
+              "description": ""
+            },
+            {
+              "label": "Menambah label",
+              "description": ""
+            },
+            {
+              "label": "Mengurangi kelompok",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Variasi.",
+          "explanation": "Simpangan sekitar nol koma nol satu tiga lima dibanding nol koma nol satu tujuh satu pada acak."
+        },
+        {
+          "q": "Mengapa melabeli hanya item keyakinan rendah menyesatkan untuk menaksir kinerja?",
+          "code": null,
+          "options": [
+            {
+              "label": "Laju salah pada kelompok itu jauh lebih tinggi dari laju keseluruhan",
+              "description": ""
+            },
+            {
+              "label": "Item itu tidak punya label",
+              "description": ""
+            },
+            {
+              "label": "Terlalu mahal",
+              "description": ""
+            },
+            {
+              "label": "Model berubah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Tujuan.",
+          "explanation": "Taksirannya sekitar nol koma tiga sembilan enam dibanding nol koma nol sembilan enam."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Memeriksa keterwakilan hanya pada variabel yang tampak wajar. Lebih baik: Periksa juga variabel yang berkaitan dengan cara sampel dipilih.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Memeriksa keterwakilan hanya pada variabel yang tampak wajar.",
+          "fix": "Periksa juga variabel yang berkaitan dengan cara sampel dipilih."
+        },
+        {
+          "mistake": "Memercayai selang kepercayaan tanpa memeriksa cakupannya.",
+          "fix": "Uji cakupan lewat simulasi dan pertimbangkan statistik yang lebih tangguh pada data condong."
+        },
+        {
+          "mistake": "Memakai harapan sebagai ukuran sampel untuk kejadian langka.",
+          "fix": "Hitung ukuran untuk peluang tertentu mendapat cukup kejadian."
+        }
+      ],
+      "summary": [
+        "Periksa keterwakilan pada variabel yang berkaitan dengan seleksi, bukan hanya yang tampak wajar.",
+        "Uji cakupan selang bootstrap, terutama pada data condong dan sampel kecil.",
+        "Kejadian langka membutuhkan ukuran sampel jauh di atas harapan.",
+        "Bagi anggaran label ke strata dan beri bobot sesuai peluang agar taksiran kinerja tidak bias."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Menilai sampel: keterwakilan, ketidakpastian, kejadian langka, dan anggaran label"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat populasi dua ratus ribu dengan umur, pendapatan, dan kota. Dua sampel dua ribu dibandingkan: acak dan kemudahan yang condong pada pendapatan tinggi. Kode menghitung selisih terstandar umur dan pendapatan, jarak total variasi kota, dan rata rata pendapatan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(8)\nN = 200000\numur = r.normal(35, 10, N)\npendapatan = r.lognormal(math.log(5), 0.6, N)\nkota = r.choice(4, N, p=[0.4, 0.3, 0.2, 0.1])\ndef smd(a, b):\n    s = math.sqrt((a.var() + b.var()) / 2)\n    return float((a.mean() - b.mean()) / s)\ndef tvd(a, b):\n    pa = np.bincount(a, minlength=4) / len(a)\n    pb = np.bincount(b, minlength=4) / len(b)\n    return float(0.5 * np.abs(pa - pb).sum())\nacak = r.choice(N, 2000, replace=False)\nrank = pendapatan.argsort().argsort() / N\nbobot = rank ** 3\nbobot = bobot / bobot.sum()\nmudah = r.choice(N, 2000, replace=False, p=bobot)\nprint(\"populasi dua ratus ribu, sampel dua ribu; selisih terstandar diatas nol koma satu ditandai\")\nprint(\"sampel | SMD umur | SMD pendapatan | TVD kota\")\nfor nama, s in [(\"acak\", acak), (\"kemudahan, condong pendapatan tinggi\", mudah)]:\n    print(nama, round(smd(umur[s], umur), 3), round(smd(pendapatan[s], pendapatan), 3), round(tvd(kota[s], kota), 3))\nprint(\"pendapatan rata rata populasi\", round(float(pendapatan.mean()), 2), \"acak\", round(float(pendapatan[acak].mean()), 2), \"kemudahan\", round(float(pendapatan[mudah].mean()), 2))"
+          },
+          {
+            "type": "text",
+            "source": "Kode menarik lima ratus sampel berukuran lima puluh dari populasi lognormal yang condong. Untuk tiap sampel kode menghitung selang rata rata dengan pendekatan normal, selang rata rata dengan bootstrap, dan selang median dengan bootstrap, lalu menghitung seberapa sering selang memuat nilai sebenarnya."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(9)\npop = r.lognormal(0, 1, 200000)\nmu = float(pop.mean())\nmed = float(np.median(pop))\nn = 50\nB = 400\nreps = 500\nhit = {\"normal rata rata\": 0, \"bootstrap rata rata\": 0, \"bootstrap median\": 0}\nlebar = {k: [] for k in hit}\nfor _ in range(reps):\n    s = r.choice(pop, n, replace=False)\n    se = s.std(ddof=1) / math.sqrt(n)\n    lo, hi = s.mean() - 1.96 * se, s.mean() + 1.96 * se\n    hit[\"normal rata rata\"] += lo <= mu <= hi\n    lebar[\"normal rata rata\"].append(hi - lo)\n    bs = s[r.integers(0, n, (B, n))]\n    bm = bs.mean(axis=1)\n    lo, hi = np.percentile(bm, [2.5, 97.5])\n    hit[\"bootstrap rata rata\"] += lo <= mu <= hi\n    lebar[\"bootstrap rata rata\"].append(hi - lo)\n    bd = np.median(bs, axis=1)\n    lo, hi = np.percentile(bd, [2.5, 97.5])\n    hit[\"bootstrap median\"] += lo <= med <= hi\n    lebar[\"bootstrap median\"].append(hi - lo)\nprint(\"populasi lognormal condong, rata rata\", round(mu, 3), \"median\", round(med, 3), \"n\", n, \"ulangan\", reps)\nfor k in hit:\n    print(k, \"| cakupan\", round(hit[k] / reps, 3), \"| lebar rata rata\", round(float(np.mean(lebar[k])), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode menghitung untuk tiga laju kejadian, yaitu lima persen, satu persen, dan satu per seribu, ukuran sampel yang berharap memuat tiga puluh positif, peluang benar benar memuat setidaknya tiga puluh pada ukuran itu, dan ukuran terkecil untuk peluang sembilan puluh lima persen, lalu memeriksanya lewat simulasi."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom scipy.stats import binom\nr = np.random.default_rng(10)\nk = 30\nprint(\"berapa baris yang perlu diambil agar mendapat setidaknya tiga puluh contoh positif\")\nprint(\"laju | n untuk harapan tiga puluh | peluang cukup di n itu | n untuk peluang sembilan puluh lima persen | cek simulasi\")\nfor p in [0.05, 0.01, 0.001]:\n    n1 = math.ceil(k / p)\n    pr = float(binom.sf(k - 1, n1, p))\n    lo, hi = n1, n1 * 4\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if binom.sf(k - 1, mid, p) >= 0.95:\n            hi = mid\n        else:\n            lo = mid + 1\n    sim = float((r.binomial(lo, p, 20000) >= k).mean())\n    print(p, n1, round(pr, 3), lo, round(sim, 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat seratus ribu prediksi dalam tiga kelompok keyakinan dengan laju salah dua, lima belas, dan empat puluh persen. Dengan anggaran tiga ratus label, empat cara dibandingkan dalam tiga ribu ulangan: acak sederhana, stratifikasi proporsional, stratifikasi dengan alokasi Neyman, dan hanya melabeli kelompok keyakinan rendah."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nr = np.random.default_rng(11)\nN = 100000\nkel = r.choice(3, N, p=[0.6, 0.3, 0.1])\ngal_p = np.array([0.02, 0.15, 0.4])\nsalah = (r.random(N) < gal_p[kel]).astype(int)\nbenar = float(salah.mean())\nn = 300\ndef acak():\n    idx = r.choice(N, n, replace=False)\n    return float(salah[idx].mean())\ndef prop():\n    m = 0.0\n    for c, a in zip(range(3), [180, 90, 30]):\n        i = np.flatnonzero(kel == c)\n        m += len(i) / N * float(salah[r.choice(i, a, replace=False)].mean())\n    return m\ndef neyman():\n    sd = np.sqrt(gal_p * (1 - gal_p))\n    bagian = np.array([np.sum(kel == c) for c in range(3)]) / N\n    a = sd * bagian\n    alok = np.maximum(2, np.round(n * a / a.sum()).astype(int))\n    m = 0.0\n    for c in range(3):\n        i = np.flatnonzero(kel == c)\n        m += len(i) / N * float(salah[r.choice(i, int(alok[c]), replace=False)].mean())\n    return m, alok.tolist()\ndef hanya_rendah():\n    i = np.flatnonzero(kel == 2)\n    return float(salah[r.choice(i, n, replace=False)].mean())\na = [acak() for _ in range(3000)]\np = [prop() for _ in range(3000)]\nnm = [neyman()[0] for _ in range(3000)]\nh = [hanya_rendah() for _ in range(3000)]\nprint(\"seratus ribu prediksi, tiga kelompok keyakinan, laju salah nyata\", round(benar, 4), \"anggaran label\", n)\nprint(\"alokasi Neyman\", neyman()[1])\nfor nama, v in [(\"acak sederhana\", a), (\"stratifikasi proporsional\", p), (\"stratifikasi Neyman\", nm), (\"hanya keyakinan rendah\", h)]:\n    print(nama, \"| rata rata taksiran\", round(float(np.mean(v)), 4), \"| simpangan\", round(float(np.std(v)), 4))"
+          }
+        ]
+      }
+    }
+  ],
+  "video": {
+    "needed": false,
+    "kind": "none",
+    "reason": "Isi modul berupa konsep dan kode yang cukup jelas dalam teks.",
+    "brief": []
+  },
+  "references": [
+    {
+      "book": "Designing Machine Learning Systems (Chip Huyen)",
+      "chapters": "bab 3"
+    }
+  ]
+}

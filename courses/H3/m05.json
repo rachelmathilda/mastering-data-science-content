@@ -1,0 +1,1707 @@
+{
+  "schema_version": 2,
+  "course_id": "H3",
+  "module_no": 5,
+  "title": "Augmentasi data",
+  "estimated_minutes": 105,
+  "learning_outcomes": [
+    "Memilih transformasi yang menjaga label dan meniru variasi nyata",
+    "Menerapkan augmentasi pada data tabular dan teks serta mengukur ketahanan",
+    "Menilai data sintetis, augmentasi kelas langka, dan pemeriksaan label"
+  ],
+  "lesson_count": 3,
+  "exercise_count": 12,
+  "practice_preview": {
+    "lesson_id": "H3-05-1",
+    "exercise_id": "H3-05-1-ex4",
+    "level_label": "Tantangan",
+    "code_preview": "def gandakan(X, y, k):\n    ..."
+  },
+  "lessons": [
+    {
+      "lesson_id": "H3-05-1",
+      "title": "Augmentasi gambar: transformasi yang menjaga label dan variasi yang nyata",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menerapkan geseran, balikan, noise, dan putaran pada gambar kecil",
+        "Menunjukkan bahwa augmentasi harus meniru variasi yang akan terjadi saat dipakai",
+        "Mengukur biaya augmentasi pada data yang tidak mengalami variasi itu",
+        "Mencegah kebocoran salinan antara data latih dan validasi"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Apa itu augmentasi",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Apa itu augmentasi\n\nAugmentasi data menambah contoh latih dengan mengubah contoh yang ada tanpa mengubah labelnya. Gambar kucing yang digeser sedikit tetap gambar kucing. Tujuannya mengajari model bahwa variasi tertentu tidak penting, dan menambah variasi saat label asli sedikit. Syaratnya satu: transformasi tidak boleh mengubah label yang benar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Data yang dipakai\n\nPelajaran ini memakai gambar angka tulisan tangan berukuran delapan kali delapan piksel dari pustaka scikit-learn, sebanyak seribu tujuh ratus sembilan puluh tujuh gambar dengan nilai piksel diskalakan ke rentang nol sampai satu. Gambar sekecil itu membuat satu piksel geseran sudah cukup besar, jadi efeknya mudah dilihat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Dua pertanyaan\n\nSetiap augmentasi menjawab dua pertanyaan. Pertama, apakah variasi itu akan muncul pada data yang dilayani model? Kedua, apakah label tetap benar setelah transformasi? Bila jawaban pertama tidak, augmentasi hanya membuang kapasitas model. Bila jawaban kedua tidak, augmentasi merusak label."
+            },
+            {
+              "type": "code_example",
+              "filename": "geseran.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"digit delapan kali delapan, seratus gambar latih, geseran satu piksel pada latih, regresi logistik, rata rata sepuluh ulangan\")\nprint(\"salinan geser per gambar | akurasi uji gambar terpusat | akurasi uji gambar yang bergeser satu piksel\")\nhasil = {k: [] for k in [0, 2, 5, 10]}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    idx = r.permutation(len(Y))\n    tr, te = idx[:100], idx[100:]\n    Xp = IM[te]\n    Xg = np.array([geser_acak(r, im) for im in Xp])\n    for k in hasil:\n        Xs = [IM[i].ravel() for i in tr]\n        ys = [Y[i] for i in tr]\n        for i in tr:\n            for _ in range(k):\n                Xs.append(geser_acak(r, IM[i]).ravel())\n                ys.append(Y[i])\n        m = LogisticRegression(max_iter=3000).fit(np.array(Xs), np.array(ys))\n        hasil[k].append((m.score(Xp.reshape(len(te), -1), Y[te]), m.score(Xg.reshape(len(te), -1), Y[te])))\nfor k, v in hasil.items():\n    print(k, *[round(float(x), 3) for x in np.mean(v, axis=0)])",
+              "expected_output_note": "digit delapan kali delapan, seratus gambar latih, geseran satu piksel pada latih, regresi logistik, rata rata sepuluh ulangan\nsalinan geser per gambar | akurasi uji gambar terpusat | akurasi uji gambar yang bergeser satu piksel\n0 0.884 0.284\n2 0.832 0.451\n5 0.786 0.495\n10 0.751 0.528",
+              "explanation": "Kode melatih regresi logistik pada seratus gambar angka dengan nol, dua, lima, dan sepuluh salinan geser satu piksel per gambar. Akurasi diukur pada gambar uji terpusat dan pada gambar uji yang digeser satu piksel, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca geseran\n\nTanpa augmentasi akurasi pada gambar terpusat sekitar nol koma delapan delapan empat, tetapi pada gambar yang bergeser hanya sekitar nol koma dua delapan empat. Dengan sepuluh salinan geser, akurasi terpusat turun ke sekitar nol koma tujuh lima satu dan akurasi pada gambar bergeser naik ke sekitar nol koma lima dua delapan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pertukaran yang jujur\n\nAugmentasi geseran tidak gratis. Ia membeli ketahanan terhadap geseran dengan harga sembilan poin persen pada gambar terpusat untuk model ini. Bila data nyata selalu terpusat, harga itu tidak terbayar. Bila kamera sering menggeser objek, harga itu murah. Karena itu pertanyaan pertama, apakah variasinya akan muncul, menentukan segalanya."
+            },
+            {
+              "type": "code_example",
+              "filename": "jenis_transformasi.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom scipy.ndimage import rotate\nfrom sklearn.linear_model import LogisticRegression\nprint(\"seratus gambar latih, lima salinan per gambar, jenis transformasi berbeda, regresi logistik, rata rata sepuluh ulangan\")\nprint(\"transformasi | akurasi uji\")\ndef t_geser(r, im): return geser_acak(r, im)\ndef t_noise(r, im): return np.clip(im + r.normal(0, 0.15, im.shape), 0, 1)\ndef t_putar(r, im): return rotate(im, float(r.uniform(-12, 12)), reshape=False, order=1)\ndef t_balik_h(r, im): return im[:, ::-1]\ndef t_balik_v(r, im): return im[::-1, :]\ndef t_rot180(r, im): return im[::-1, ::-1]\nT = [(\"tanpa augmentasi\", None), (\"geser satu piksel\", t_geser), (\"noise gauss\", t_noise), (\"putar kecil\", t_putar), (\"balik horizontal\", t_balik_h), (\"balik vertikal\", t_balik_v), (\"putar seratus delapan puluh derajat\", t_rot180)]\nhasil = {n: [] for n, _ in T}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    idx = r.permutation(len(Y))\n    tr, te = idx[:100], idx[100:]\n    for n, f in T:\n        Xs = [IM[i].ravel() for i in tr]\n        ys = [Y[i] for i in tr]\n        if f:\n            for i in tr:\n                for _ in range(5):\n                    Xs.append(f(r, IM[i]).ravel())\n                    ys.append(Y[i])\n        m = LogisticRegression(max_iter=3000).fit(np.array(Xs), np.array(ys))\n        hasil[n].append(m.score(IM[te].reshape(len(te), -1), Y[te]))\nfor n, v in hasil.items():\n    print(n, round(float(np.mean(v)), 3))",
+              "expected_output_note": "seratus gambar latih, lima salinan per gambar, jenis transformasi berbeda, regresi logistik, rata rata sepuluh ulangan\ntransformasi | akurasi uji\ntanpa augmentasi 0.884\ngeser satu piksel 0.781\nnoise gauss 0.89\nputar kecil 0.885\nbalik horizontal 0.767\nbalik vertikal 0.738\nputar seratus delapan puluh derajat 0.666",
+              "explanation": "Kode membandingkan lima salinan per gambar dengan jenis transformasi berbeda: geseran, noise Gauss, putaran kecil, balikan horizontal, balikan vertikal, dan putaran seratus delapan puluh derajat. Akurasi diukur pada gambar uji terpusat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca jenis transformasi\n\nTanpa augmentasi akurasi sekitar nol koma delapan delapan empat. Noise Gauss memberi sekitar nol koma delapan sembilan dan putaran kecil sekitar nol koma delapan delapan lima, tidak merusak. Geseran memberi sekitar nol koma tujuh delapan satu, balikan horizontal sekitar nol koma tujuh enam tujuh, balikan vertikal sekitar nol koma tujuh tiga delapan, dan putaran seratus delapan puluh derajat sekitar nol koma enam enam enam."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa syarat utama sebuah transformasi augmentasi?",
+            "options": [
+              "Label tetap benar setelah transformasi",
+              "Gambar menjadi lebih besar"
+            ],
+            "answer_index": 0,
+            "explanation": "Transformasi yang mengubah label menanam label salah.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Transformasi yang merusak label",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Transformasi yang merusak label\n\nAngka tidak simetris. Angka enam yang diputar seratus delapan puluh derajat menyerupai angka sembilan, dan banyak angka lain tidak terbaca setelah dibalik. Transformasi seperti itu mengubah label yang benar, jadi menambahkannya dengan label lama sama dengan menanam label salah. Untuk foto binatang, balikan horizontal aman, sedangkan untuk huruf atau angka tidak."
+            },
+            {
+              "type": "text",
+              "markdown": "## Berapa banyak data\n\nSemakin banyak gambar asli, apakah manfaat augmentasi mengecil? Jawabannya tergantung pada variasi yang diuji, dan di sini kita melihatnya pada gambar uji yang bergeser."
+            },
+            {
+              "type": "code_example",
+              "filename": "jumlah_gambar.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"lima salinan geser, regresi logistik, jumlah gambar latih berbeda, uji pada gambar yang bergeser satu piksel, rata rata sepuluh ulangan\")\nprint(\"gambar latih | tanpa augmentasi | dengan geseran | selisih\")\nfor n in [30, 100, 300, 1000]:\n    a, b = [], []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        idx = r.permutation(len(Y))\n        tr, te = idx[:n], idx[1000:]\n        X0 = [IM[i].ravel() for i in tr]\n        y0 = [Y[i] for i in tr]\n        X1, y1 = list(X0), list(y0)\n        for i in tr:\n            for _ in range(5):\n                X1.append(geser_acak(r, IM[i]).ravel())\n                y1.append(Y[i])\n        Xt = np.array([geser_acak(r, im).ravel() for im in IM[te]])\n        yt = Y[te]\n        a.append(LogisticRegression(max_iter=3000).fit(np.array(X0), np.array(y0)).score(Xt, yt))\n        b.append(LogisticRegression(max_iter=3000).fit(np.array(X1), np.array(y1)).score(Xt, yt))\n    print(n, round(float(np.mean(a)), 3), round(float(np.mean(b)), 3), round(float(np.mean(b) - np.mean(a)), 3))",
+              "expected_output_note": "lima salinan geser, regresi logistik, jumlah gambar latih berbeda, uji pada gambar yang bergeser satu piksel, rata rata sepuluh ulangan\ngambar latih | tanpa augmentasi | dengan geseran | selisih\n30 0.241 0.374 0.133\n100 0.277 0.496 0.219\n300 0.293 0.559 0.265\n1000 0.296 0.617 0.32",
+              "explanation": "Kode melatih regresi logistik pada tiga puluh, seratus, tiga ratus, dan seribu gambar, dengan dan tanpa lima salinan geser per gambar, dan menguji pada gambar yang bergeser satu piksel."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca jumlah gambar\n\nPada tiga puluh gambar augmentasi menaikkan akurasi dari sekitar nol koma dua empat satu ke sekitar nol koma tiga tujuh empat. Pada seratus, dari sekitar nol koma dua tujuh tujuh ke nol koma empat sembilan enam. Pada tiga ratus, dari sekitar nol koma dua sembilan tiga ke nol koma lima lima sembilan. Pada seribu, dari sekitar nol koma dua sembilan enam ke nol koma enam satu tujuh. Selisihnya malah membesar, karena model tanpa augmentasi tidak pernah melihat geseran berapa pun jumlah gambar aslinya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pelajaran dari selisih\n\nMenambah gambar asli tidak mengajari model tentang variasi yang tidak ada di data. Hanya augmentasi, atau data yang memang memuat variasi itu, yang dapat melakukannya. Jadi augmentasi bukan sekadar pengganti data yang sedikit, melainkan cara menyuntikkan pengetahuan tentang invarian."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kebocoran salinan\n\nSalinan hasil augmentasi sangat mirip dengan aslinya. Bila gambar asli ada di data latih dan salinannya di validasi, model sudah melihat jawabannya."
+            },
+            {
+              "type": "code_example",
+              "filename": "kebocoran_augmentasi.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom sklearn.neighbors import KNeighborsClassifier\nprint(\"enam ratus gambar, lima salinan ber noise kecil, tetangga terdekat satu, rata rata sepuluh ulangan\")\nprint(\"urutan | akurasi validasi | akurasi uji sungguhan\")\nA, B = [], []\nfor s in range(10):\n    r = np.random.default_rng(s)\n    idx = r.permutation(len(Y))\n    pool, te = idx[:600], idx[600:]\n    Xt, yt = IM[te].reshape(len(te), -1), Y[te]\n    X = [IM[i] for i in pool]\n    y = [Y[i] for i in pool]\n    for i in pool:\n        for _ in range(5):\n            X.append(np.clip(IM[i] + r.normal(0, 0.05, IM[i].shape), 0, 1))\n            y.append(Y[i])\n    X = np.array(X).reshape(len(X), -1)\n    y = np.array(y)\n    p = r.permutation(len(y))\n    c = int(0.7 * len(y))\n    m = KNeighborsClassifier(1).fit(X[p[:c]], y[p[:c]])\n    A.append((m.score(X[p[c:]], y[p[c:]]), m.score(Xt, yt)))\n    ptr, pva = pool[:420], pool[420:]\n    Xa = [IM[i] for i in ptr]\n    ya = [Y[i] for i in ptr]\n    for i in ptr:\n        for _ in range(5):\n            Xa.append(np.clip(IM[i] + r.normal(0, 0.05, IM[i].shape), 0, 1))\n            ya.append(Y[i])\n    m = KNeighborsClassifier(1).fit(np.array(Xa).reshape(len(Xa), -1), np.array(ya))\n    B.append((m.score(IM[pva].reshape(len(pva), -1), Y[pva]), m.score(Xt, yt)))\nprint(\"augmentasi lalu membagi\", *[round(float(x), 3) for x in np.mean(A, axis=0)])\nprint(\"membagi lalu augmentasi\", *[round(float(x), 3) for x in np.mean(B, axis=0)])",
+              "expected_output_note": "enam ratus gambar, lima salinan ber noise kecil, tetangga terdekat satu, rata rata sepuluh ulangan\nurutan | akurasi validasi | akurasi uji sungguhan\naugmentasi lalu membagi 1.0 0.98\nmembagi lalu augmentasi 0.965 0.973",
+              "explanation": "Kode membandingkan dua urutan pada enam ratus gambar dengan tetangga terdekat satu: menggandakan seluruh gambar dengan lima salinan ber noise kecil lalu membagi, dan membagi lalu menggandakan hanya bagian latih. Akurasi validasi dibandingkan dengan akurasi pada gambar uji yang sama sekali terpisah."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca kebocoran\n\nMenggandakan sebelum membagi memberi akurasi validasi sekitar satu koma nol nol nol, sempurna, sedangkan akurasi pada gambar uji terpisah sekitar nol koma sembilan delapan. Membagi dulu memberi validasi sekitar nol koma sembilan enam lima dan uji sekitar nol koma sembilan tujuh tiga. Validasi yang bocor melebihi kinerja nyata dan menyembunyikan masalah."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa augmentasi geseran menurunkan akurasi pada gambar terpusat di contoh?",
+            "options": [
+              "Gambar berkurang",
+              "Model membagi kapasitasnya untuk geseran yang tidak muncul"
+            ],
+            "answer_index": 1,
+            "explanation": "Akurasi terpusat turun dari sekitar nol koma delapan delapan empat ke sekitar nol koma tujuh lima satu pada sepuluh salinan.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Aturan kerja",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Aturan kerja\n\nBagi data menjadi latih, validasi, dan uji berdasarkan gambar asli dulu. Lakukan augmentasi hanya pada data latih. Validasi dan uji dibiarkan apa adanya, kecuali bila sengaja mengukur ketahanan terhadap gangguan tertentu. Pada validasi silang, augmentasi dilakukan di dalam tiap lipatan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Noise dan putaran kecil\n\nNoise Gauss dan putaran kecil tidak menurunkan akurasi pada gambar terpusat di contoh, bahkan noise sedikit menaikkannya, dari sekitar nol koma delapan delapan empat ke sekitar nol koma delapan sembilan. Selisih sekecil itu masih dalam jangkauan variasi antar ulangan, jadi kita hanya menyimpulkan bahwa keduanya aman, bukan bahwa keduanya pasti menaikkan akurasi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Besar transformasi\n\nSetiap transformasi memiliki besar yang bisa diatur: berapa piksel digeser, berapa derajat diputar, seberapa kuat noise. Besar yang kecil hampir selalu menjaga label tetapi hampir tidak mengajari apa pun. Besar yang terlalu besar mengubah label. Pelajaran ketiga menunjukkan cara mengukur batas itu dengan pengawas."
+            },
+            {
+              "type": "text",
+              "markdown": "## Acak setiap putaran\n\nCara yang lazim bukan menyimpan salinan, melainkan menerapkan transformasi acak pada setiap gambar tiap kali dipakai dalam pelatihan. Dengan begitu model tidak melihat gambar yang sama dua kali, dan memori tidak membengkak. Pada contoh kita menyimpan salinan agar jumlahnya terlihat jelas, tetapi prinsipnya sama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Variasi harus berasal dari dunia nyata\n\nCara terbaik memilih augmentasi adalah melihat kegagalan model pada data nyata. Bila foto sering datang dalam keadaan miring, putaran kecil layak dicoba. Bila foto sering gelap, ubah kecerahan. Bila model gagal pada tulisan yang bergeser, geser. Augmentasi yang dipilih dari kegagalan nyata hampir selalu lebih berguna daripada daftar transformasi bawaan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengukur manfaatnya\n\nBandingkan model dengan dan tanpa augmentasi pada dua set: set yang meniru data biasa dan set yang meniru variasi yang dituju. Bila augmentasi hanya menaikkan yang kedua dan menurunkan yang pertama dalam jumlah kecil, keputusannya bergantung pada seberapa sering variasi itu terjadi. Laporkan keduanya, bukan hanya angka yang menguntungkan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Gambar berukuran delapan kali delapan, modelnya linear atau tetangga terdekat, dan variasi uji dibuat sendiri. Pada gambar yang jauh lebih besar, geseran satu piksel adalah perubahan kecil, sehingga besar transformasi perlu disesuaikan dengan ukuran gambar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: menambahkan transformasi yang mengubah label; menambahkan variasi yang tidak pernah muncul di data nyata; menggandakan data sebelum membagi; dan mengira augmentasi selalu menaikkan akurasi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nAugmentasi harus menjaga label dan meniru variasi nyata. Ia membeli ketahanan dengan harga akurasi pada data tanpa variasi itu. Menambah data asli tidak menggantikan augmentasi bila variasinya tidak ada di data. Bagi data dulu lalu augmentasi."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang terjadi pada manfaat augmentasi saat gambar asli ditambah, pada uji bergeser?",
+            "options": [
+              "Selisih tetap besar bahkan membesar",
+              "Selisih hilang"
+            ],
+            "answer_index": 0,
+            "explanation": "Selisih naik dari sekitar nol koma satu tiga tiga ke sekitar nol koma tiga dua.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H3-05-1-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `geser_gambar(g, dx)` yang menggeser tiap baris daftar `g` ke kanan sebanyak `dx` kolom dengan isian nol, dan ke kiri bila `dx` negatif.",
+          "note": "Elemen yang keluar dari tepi dibuang.",
+          "filename": "solution.py",
+          "starter_code": "def geser_gambar(g, dx):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "geser_gambar([[1, 2, 3], [4, 5, 6]], 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert geser_gambar([[1, 2, 3], [4, 5, 6]], 1) == [[0, 1, 2], [0, 4, 5]]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "geser_gambar([[1, 2, 3]], -1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert geser_gambar([[1, 2, 3]], -1) == [[2, 3, 0]]"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "geser_gambar([[1, 2, 3]], 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert geser_gambar([[1, 2, 3]], 0) == [[1, 2, 3]]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "geser_gambar([[1, 2, 3]], 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert geser_gambar([[1, 2, 3]], 5) == [[0, 0, 0]]"
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "geser_gambar([], 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert geser_gambar([], 1) == []"
+              }
+            ]
+          },
+          "hint": "Potong baris dan tambahkan nol di sisi yang kosong.",
+          "solution": "def geser_gambar(g, dx):\n    out = []\n    for row in g:\n        w = len(row)\n        if dx >= 0:\n            baru = [0] * min(dx, w) + row[:max(w - dx, 0)]\n        else:\n            baru = row[min(-dx, w):] + [0] * min(-dx, w)\n        out.append(baru)\n    return out",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-05-1-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `balik_horizontal(g)` yang membalik urutan elemen tiap baris daftar `g`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def balik_horizontal(g):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "balik_horizontal([[1, 2, 3], [4, 5, 6]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert balik_horizontal([[1, 2, 3], [4, 5, 6]]) == [[3, 2, 1], [6, 5, 4]]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "balik_horizontal([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert balik_horizontal([]) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "balik_horizontal([[7]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert balik_horizontal([[7]]) == [[7]]"
+              }
+            ]
+          },
+          "hint": "Pakai irisan terbalik pada tiap baris.",
+          "solution": "def balik_horizontal(g):\n    return [row[::-1] for row in g]",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-05-1-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `tambah_noise(x, sigma, benih)` yang menambahkan `random.Random(benih).gauss(0, sigma)` ke tiap elemen `x` secara berurutan dan membulatkan empat desimal.",
+          "note": "Impor `random` di dalam fungsi.",
+          "filename": "solution.py",
+          "starter_code": "def tambah_noise(x, sigma, benih):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "len(a)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "a = tambah_noise([1.0, 2.0], 0.5, 1)\nassert len(a) == 2 and a != [1.0, 2.0]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "tambah_noise([1.0, 2.0], 0.5, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tambah_noise([1.0, 2.0], 0.5, 1) == a"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "tambah_noise([1.0, 2.0], 0, 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tambah_noise([1.0, 2.0], 0, 3) == [1.0, 2.0]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "tambah_noise([], 1, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tambah_noise([], 1, 1) == []"
+              }
+            ]
+          },
+          "hint": "Buat satu generator dan pakai untuk semua elemen.",
+          "solution": "def tambah_noise(x, sigma, benih):\n    import random\n    rng = random.Random(benih)\n    return [round(v + rng.gauss(0, sigma), 4) for v in x]",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-05-1-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `gandakan(X, y, k)` yang mengembalikan pasangan `(X2, y2)` tempat tiap butir muncul `k` kali berturut turut.",
+          "note": "Untuk `k` nol atau negatif, hasilnya kosong.",
+          "filename": "solution.py",
+          "starter_code": "def gandakan(X, y, k):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "gandakan([[1], [2]], [0, 1], 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert gandakan([[1], [2]], [0, 1], 2) == ([[1], [1], [2], [2]], [0, 0, 1, 1])"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "gandakan([[1]], [0], 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert gandakan([[1]], [0], 0) == ([], [])"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "gandakan([], [], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert gandakan([], [], 3) == ([], [])"
+              }
+            ]
+          },
+          "hint": "Ulangi tiap pasangan dengan loop dalam.",
+          "solution": "def gandakan(X, y, k):\n    X2, y2 = [], []\n    for a, b in zip(X, y):\n        for _ in range(max(k, 0)):\n            X2.append(a)\n            y2.append(b)\n    return X2, y2",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa syarat utama sebuah transformasi augmentasi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Label tetap benar setelah transformasi",
+              "description": ""
+            },
+            {
+              "label": "Gambar menjadi lebih besar",
+              "description": ""
+            },
+            {
+              "label": "Piksel menjadi nol",
+              "description": ""
+            },
+            {
+              "label": "Jumlah kelas bertambah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Label.",
+          "explanation": "Transformasi yang mengubah label menanam label salah."
+        },
+        {
+          "q": "Mengapa augmentasi geseran menurunkan akurasi pada gambar terpusat di contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Model membagi kapasitasnya untuk geseran yang tidak muncul",
+              "description": ""
+            },
+            {
+              "label": "Gambar berkurang",
+              "description": ""
+            },
+            {
+              "label": "Kelas berubah",
+              "description": ""
+            },
+            {
+              "label": "Label hilang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Harga.",
+          "explanation": "Akurasi terpusat turun dari sekitar nol koma delapan delapan empat ke sekitar nol koma tujuh lima satu pada sepuluh salinan."
+        },
+        {
+          "q": "Apa yang terjadi pada manfaat augmentasi saat gambar asli ditambah, pada uji bergeser?",
+          "code": null,
+          "options": [
+            {
+              "label": "Selisih tetap besar bahkan membesar",
+              "description": ""
+            },
+            {
+              "label": "Selisih hilang",
+              "description": ""
+            },
+            {
+              "label": "Augmentasi merugikan",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada hasil",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat selisih.",
+          "explanation": "Selisih naik dari sekitar nol koma satu tiga tiga ke sekitar nol koma tiga dua."
+        },
+        {
+          "q": "Mengapa menggandakan sebelum membagi menyesatkan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Salinan dari butir yang sama muncul di latih dan validasi",
+              "description": ""
+            },
+            {
+              "label": "Data berkurang",
+              "description": ""
+            },
+            {
+              "label": "Label berubah",
+              "description": ""
+            },
+            {
+              "label": "Fitur hilang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Salinan.",
+          "explanation": "Akurasi validasi sempurna, sedangkan uji terpisah sekitar nol koma sembilan delapan."
+        },
+        {
+          "q": "Kapan balikan horizontal aman?",
+          "code": null,
+          "options": [
+            {
+              "label": "Bila label tidak bergantung pada arah kiri kanan",
+              "description": ""
+            },
+            {
+              "label": "Selalu",
+              "description": ""
+            },
+            {
+              "label": "Tidak pernah",
+              "description": ""
+            },
+            {
+              "label": "Hanya untuk angka",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Simetri.",
+          "explanation": "Angka dan huruf berubah arti saat dibalik, sedangkan foto binatang umumnya tidak."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menambahkan transformasi yang mengubah label. Lebih baik: Periksa apakah label tetap benar, misalnya dengan pengawas yang kuat.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menambahkan transformasi yang mengubah label.",
+          "fix": "Periksa apakah label tetap benar, misalnya dengan pengawas yang kuat."
+        },
+        {
+          "mistake": "Menggandakan data sebelum membagi.",
+          "fix": "Bagi dulu lalu augmentasi hanya pada data latih."
+        },
+        {
+          "mistake": "Menambahkan variasi yang tidak muncul pada data nyata.",
+          "fix": "Pilih transformasi yang meniru variasi saat model dipakai."
+        }
+      ],
+      "summary": [
+        "Augmentasi harus menjaga label dan meniru variasi yang akan muncul.",
+        "Augmentasi membeli ketahanan dengan harga akurasi pada data tanpa variasi itu.",
+        "Menambah data asli tidak menggantikan augmentasi untuk variasi yang tidak ada di data.",
+        "Bagi data dulu, lalu augmentasi hanya pada data latih."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Augmentasi gambar: transformasi yang menjaga label dan variasi yang nyata"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik pada seratus gambar angka dengan nol, dua, lima, dan sepuluh salinan geser satu piksel per gambar. Akurasi diukur pada gambar uji terpusat dan pada gambar uji yang digeser satu piksel, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"digit delapan kali delapan, seratus gambar latih, geseran satu piksel pada latih, regresi logistik, rata rata sepuluh ulangan\")\nprint(\"salinan geser per gambar | akurasi uji gambar terpusat | akurasi uji gambar yang bergeser satu piksel\")\nhasil = {k: [] for k in [0, 2, 5, 10]}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    idx = r.permutation(len(Y))\n    tr, te = idx[:100], idx[100:]\n    Xp = IM[te]\n    Xg = np.array([geser_acak(r, im) for im in Xp])\n    for k in hasil:\n        Xs = [IM[i].ravel() for i in tr]\n        ys = [Y[i] for i in tr]\n        for i in tr:\n            for _ in range(k):\n                Xs.append(geser_acak(r, IM[i]).ravel())\n                ys.append(Y[i])\n        m = LogisticRegression(max_iter=3000).fit(np.array(Xs), np.array(ys))\n        hasil[k].append((m.score(Xp.reshape(len(te), -1), Y[te]), m.score(Xg.reshape(len(te), -1), Y[te])))\nfor k, v in hasil.items():\n    print(k, *[round(float(x), 3) for x in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode membandingkan lima salinan per gambar dengan jenis transformasi berbeda: geseran, noise Gauss, putaran kecil, balikan horizontal, balikan vertikal, dan putaran seratus delapan puluh derajat. Akurasi diukur pada gambar uji terpusat."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom scipy.ndimage import rotate\nfrom sklearn.linear_model import LogisticRegression\nprint(\"seratus gambar latih, lima salinan per gambar, jenis transformasi berbeda, regresi logistik, rata rata sepuluh ulangan\")\nprint(\"transformasi | akurasi uji\")\ndef t_geser(r, im): return geser_acak(r, im)\ndef t_noise(r, im): return np.clip(im + r.normal(0, 0.15, im.shape), 0, 1)\ndef t_putar(r, im): return rotate(im, float(r.uniform(-12, 12)), reshape=False, order=1)\ndef t_balik_h(r, im): return im[:, ::-1]\ndef t_balik_v(r, im): return im[::-1, :]\ndef t_rot180(r, im): return im[::-1, ::-1]\nT = [(\"tanpa augmentasi\", None), (\"geser satu piksel\", t_geser), (\"noise gauss\", t_noise), (\"putar kecil\", t_putar), (\"balik horizontal\", t_balik_h), (\"balik vertikal\", t_balik_v), (\"putar seratus delapan puluh derajat\", t_rot180)]\nhasil = {n: [] for n, _ in T}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    idx = r.permutation(len(Y))\n    tr, te = idx[:100], idx[100:]\n    for n, f in T:\n        Xs = [IM[i].ravel() for i in tr]\n        ys = [Y[i] for i in tr]\n        if f:\n            for i in tr:\n                for _ in range(5):\n                    Xs.append(f(r, IM[i]).ravel())\n                    ys.append(Y[i])\n        m = LogisticRegression(max_iter=3000).fit(np.array(Xs), np.array(ys))\n        hasil[n].append(m.score(IM[te].reshape(len(te), -1), Y[te]))\nfor n, v in hasil.items():\n    print(n, round(float(np.mean(v)), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik pada tiga puluh, seratus, tiga ratus, dan seribu gambar, dengan dan tanpa lima salinan geser per gambar, dan menguji pada gambar yang bergeser satu piksel."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"lima salinan geser, regresi logistik, jumlah gambar latih berbeda, uji pada gambar yang bergeser satu piksel, rata rata sepuluh ulangan\")\nprint(\"gambar latih | tanpa augmentasi | dengan geseran | selisih\")\nfor n in [30, 100, 300, 1000]:\n    a, b = [], []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        idx = r.permutation(len(Y))\n        tr, te = idx[:n], idx[1000:]\n        X0 = [IM[i].ravel() for i in tr]\n        y0 = [Y[i] for i in tr]\n        X1, y1 = list(X0), list(y0)\n        for i in tr:\n            for _ in range(5):\n                X1.append(geser_acak(r, IM[i]).ravel())\n                y1.append(Y[i])\n        Xt = np.array([geser_acak(r, im).ravel() for im in IM[te]])\n        yt = Y[te]\n        a.append(LogisticRegression(max_iter=3000).fit(np.array(X0), np.array(y0)).score(Xt, yt))\n        b.append(LogisticRegression(max_iter=3000).fit(np.array(X1), np.array(y1)).score(Xt, yt))\n    print(n, round(float(np.mean(a)), 3), round(float(np.mean(b)), 3), round(float(np.mean(b) - np.mean(a)), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membandingkan dua urutan pada enam ratus gambar dengan tetangga terdekat satu: menggandakan seluruh gambar dengan lima salinan ber noise kecil lalu membagi, dan membagi lalu menggandakan hanya bagian latih. Akurasi validasi dibandingkan dengan akurasi pada gambar uji yang sama sekali terpisah."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom sklearn.neighbors import KNeighborsClassifier\nprint(\"enam ratus gambar, lima salinan ber noise kecil, tetangga terdekat satu, rata rata sepuluh ulangan\")\nprint(\"urutan | akurasi validasi | akurasi uji sungguhan\")\nA, B = [], []\nfor s in range(10):\n    r = np.random.default_rng(s)\n    idx = r.permutation(len(Y))\n    pool, te = idx[:600], idx[600:]\n    Xt, yt = IM[te].reshape(len(te), -1), Y[te]\n    X = [IM[i] for i in pool]\n    y = [Y[i] for i in pool]\n    for i in pool:\n        for _ in range(5):\n            X.append(np.clip(IM[i] + r.normal(0, 0.05, IM[i].shape), 0, 1))\n            y.append(Y[i])\n    X = np.array(X).reshape(len(X), -1)\n    y = np.array(y)\n    p = r.permutation(len(y))\n    c = int(0.7 * len(y))\n    m = KNeighborsClassifier(1).fit(X[p[:c]], y[p[:c]])\n    A.append((m.score(X[p[c:]], y[p[c:]]), m.score(Xt, yt)))\n    ptr, pva = pool[:420], pool[420:]\n    Xa = [IM[i] for i in ptr]\n    ya = [Y[i] for i in ptr]\n    for i in ptr:\n        for _ in range(5):\n            Xa.append(np.clip(IM[i] + r.normal(0, 0.05, IM[i].shape), 0, 1))\n            ya.append(Y[i])\n    m = KNeighborsClassifier(1).fit(np.array(Xa).reshape(len(Xa), -1), np.array(ya))\n    B.append((m.score(IM[pva].reshape(len(pva), -1), Y[pva]), m.score(Xt, yt)))\nprint(\"augmentasi lalu membagi\", *[round(float(x), 3) for x in np.mean(A, axis=0)])\nprint(\"membagi lalu augmentasi\", *[round(float(x), 3) for x in np.mean(B, axis=0)])"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H3-05-2",
+      "title": "Augmentasi tabular dan teks, mixup, dan ketahanan",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menambahkan noise pada data tabular dan mengukur besar noise yang bermanfaat",
+        "Menguji mixup dan menilai hasilnya dengan jujur",
+        "Mengaugmentasi teks lewat penggantian sinonim dan penghapusan kata",
+        "Mengukur ketahanan model terhadap gangguan sebelum dan sesudah augmentasi"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Bukan hanya gambar",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Bukan hanya gambar\n\nAugmentasi paling dikenal pada gambar karena transformasinya mudah dibayangkan. Pada data tabular dan teks, transformasi yang menjaga label lebih sulit ditemukan, dan bila dipilih sembarang, justru merusak data. Pelajaran ini mencoba tiga ide dan mengukur hasilnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Noise pada fitur numerik\n\nCara paling sederhana pada data tabular adalah menggandakan butir lalu menambahkan noise kecil ke tiap fitur. Maknanya: butir yang sedikit berbeda dari yang diamati tetap berlabel sama. Besar noise biasanya diukur sebagai pecahan simpangan baku tiap fitur."
+            },
+            {
+              "type": "code_example",
+              "filename": "noise_tabular.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import make_classification\nfrom sklearn.ensemble import RandomForestClassifier\nprint(\"seratus butir latih, dua puluh fitur, lima salinan ber noise, hutan acak, rata rata sepuluh ulangan\")\nprint(\"simpangan baku noise | akurasi uji\")\nhasil = {}\nfor s in range(10):\n    X, y = make_classification(n_samples=5100, n_features=20, n_informative=5, n_redundant=3, class_sep=1.0, random_state=s)\n    Xa, ya, Xt, yt = X[:100], y[:100], X[100:], y[100:]\n    r = np.random.default_rng(s)\n    sd = Xa.std(axis=0)\n    for sg in [0.0, 0.1, 0.3, 0.6, 1.0]:\n        if sg == 0.0:\n            Xs, ys = Xa, ya\n        else:\n            Xs = np.vstack([Xa] + [Xa + r.normal(0, 1, Xa.shape) * sd * sg for _ in range(5)])\n            ys = np.concatenate([ya] * 6)\n        m = RandomForestClassifier(60, random_state=s, n_jobs=1).fit(Xs, ys)\n        hasil.setdefault(sg, []).append(m.score(Xt, yt))\nfor sg, v in hasil.items():\n    print(sg, round(float(np.mean(v)), 3))",
+              "expected_output_note": "seratus butir latih, dua puluh fitur, lima salinan ber noise, hutan acak, rata rata sepuluh ulangan\nsimpangan baku noise | akurasi uji\n0.0 0.816\n0.1 0.827\n0.3 0.835\n0.6 0.825\n1.0 0.813",
+              "explanation": "Kode memakai seratus butir latih dengan dua puluh fitur, lima di antaranya informatif, dan menambahkan lima salinan ber noise dengan simpangan baku nol koma satu sampai satu kali simpangan baku fitur. Hutan acak dilatih dan diuji pada lima ribu butir, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca noise\n\nTanpa noise akurasi sekitar nol koma delapan satu enam. Noise nol koma satu memberi sekitar nol koma delapan dua tujuh, nol koma tiga memberi puncak sekitar nol koma delapan tiga lima, nol koma enam memberi sekitar nol koma delapan dua lima, dan satu kali simpangan baku memberi sekitar nol koma delapan satu tiga, hampir kembali ke awal."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pola kurva\n\nManfaat noise berbentuk lonceng. Noise kecil menghaluskan batas keputusan pohon, noise sedang terbaik, dan noise besar menutupi sinyal. Selisih puncak sekitar dua poin persen, kecil tetapi konsisten pada rata rata sepuluh ulangan. Besar noise adalah pengaturan yang perlu dipilih di validasi, bukan ditebak."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mixup\n\nMixup membuat butir baru dengan mencampur dua butir secara linear. Fitur dicampur dengan bobot yang ditarik dari distribusi beta, dan labelnya ikut dicampur atau, pada versi sederhana di sini, dipilih dari butir dengan bobot lebih besar. Ide ini populer pada gambar. Apakah ia membantu pada data tabular kecil?"
+            },
+            {
+              "type": "code_example",
+              "filename": "mixup.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nimport warnings\nwarnings.filterwarnings(\"ignore\")\nfrom sklearn.neural_network import MLPClassifier\nfrom sklearn.datasets import make_moons\nprint(\"dua bulan sabit, enam puluh butir latih, jaringan kecil, mixup dengan lima salinan, rata rata sepuluh ulangan\")\nprint(\"alfa mixup | akurasi uji\")\nhasil = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y = make_moons(5060, noise=0.25, random_state=s)\n    Xa, ya, Xt, yt = X[:60], y[:60], X[60:], y[60:]\n    for al in [None, 0.2, 0.4, 1.0]:\n        if al is None:\n            Xs, ys = Xa, ya\n        else:\n            n = 300\n            i, j = r.integers(0, 60, n), r.integers(0, 60, n)\n            lam = r.beta(al, al, (n, 1))\n            Xm = lam * Xa[i] + (1 - lam) * Xa[j]\n            ym = np.where(lam[:, 0] >= 0.5, ya[i], ya[j])\n            Xs, ys = np.vstack([Xa, Xm]), np.concatenate([ya, ym])\n        m = MLPClassifier((32, 32), max_iter=800, random_state=s).fit(Xs, ys)\n        hasil.setdefault(al, []).append(m.score(Xt, yt))\nfor al, v in hasil.items():\n    print(al, round(float(np.mean(v)), 3))",
+              "expected_output_note": "dua bulan sabit, enam puluh butir latih, jaringan kecil, mixup dengan lima salinan, rata rata sepuluh ulangan\nalfa mixup | akurasi uji\nNone 0.909\n0.2 0.908\n0.4 0.9\n1.0 0.897",
+              "explanation": "Kode melatih jaringan kecil pada enam puluh titik dua bulan sabit dengan tiga ratus butir mixup untuk alfa nol koma dua, nol koma empat, dan satu, dibandingkan dengan tanpa mixup, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca mixup\n\nTanpa mixup akurasi sekitar nol koma sembilan nol sembilan. Dengan alfa nol koma dua sekitar nol koma sembilan nol delapan, dengan nol koma empat sekitar nol koma sembilan, dan dengan satu sekitar nol koma delapan sembilan tujuh. Mixup tidak membantu pada contoh ini, dan makin besar alfa makin sedikit turun."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengapa mixup gagal di sini\n\nCampuran dua titik dari kelas berbeda pada dua bulan sabit jatuh di daerah di antara bulan, yang bukan milik kelas mana pun. Labelnya menjadi tebakan, dan jaringan belajar dari tebakan itu. Mixup mengasumsikan bahwa titik di antara dua contoh berperilaku seperti campuran labelnya, yang tidak berlaku pada data berbentuk melengkung. Hasil ini bukan bukti mixup buruk secara umum, hanya bahwa asumsinya perlu diperiksa."
+            }
+          ],
+          "quick_check": {
+            "question": "Bagaimana bentuk manfaat noise terhadap besar noise di contoh?",
+            "options": [
+              "Seperti lonceng, terbaik di tengah",
+              "Selalu naik"
+            ],
+            "answer_index": 0,
+            "explanation": "Puncak sekitar nol koma delapan tiga lima pada noise nol koma tiga.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Augmentasi teks",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Augmentasi teks\n\nPada teks, transformasi yang menjaga label lebih halus. Dua yang sederhana adalah mengganti kata dengan sinonim dan menghapus sebagian kata secara acak. Keduanya mengandaikan bahwa maksud dokumen tidak berubah."
+            },
+            {
+              "type": "code_example",
+              "filename": "augmentasi_teks.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.feature_extraction.text import CountVectorizer\nfrom sklearn.linear_model import LogisticRegression\nnc, nf, L = 100, 3, 15\ndef siapkan(r):\n    dasar = r.dirichlet(np.full(nc, 0.3))\n    pa = 0.8 * dasar + 0.2 * r.dirichlet(np.full(nc, 0.3))\n    pb = 0.8 * dasar + 0.2 * r.dirichlet(np.full(nc, 0.3))\n    return pa, pb\ndef dok(r, p, n):\n    c = r.choice(nc, n, p=p)\n    f = r.integers(0, nf, n)\n    return c * nf + f\ndef teks(w):\n    return \" \".join(\"w%d\" % t for t in w)\nprint(\"seratus konsep dengan tiga bentuk kata, dokumen lima belas kata, dua topik yang berbagi delapan puluh persen distribusi konsep, regresi logistik pada bag of words, rata rata sepuluh ulangan\")\nprint(\"dokumen latih | tanpa augmentasi | ganti sinonim | hapus kata | keduanya\")\nfor nd in [10, 20, 50, 200]:\n    hasil = {k: [] for k in range(4)}\n    for s in range(10):\n        r = np.random.default_rng(s)\n        pa, pb = siapkan(r)\n        def buat(n):\n            y = r.integers(0, 2, n)\n            return [dok(r, pa if t == 0 else pb, L) for t in y], y\n        Xd, yd = buat(nd)\n        Xe, ye = buat(3000)\n        def sinonim(w, p=0.5):\n            w = w.copy()\n            m = r.random(len(w)) < p\n            w[m] = (w[m] // nf) * nf + r.integers(0, nf, m.sum())\n            return w\n        def hapus(w, p=0.2):\n            return w[r.random(len(w)) >= p]\n        def aug(mode):\n            X, y = list(Xd), list(yd)\n            for w, t in zip(Xd, yd):\n                for _ in range(5):\n                    v = w\n                    if mode in (1, 3):\n                        v = sinonim(v)\n                    if mode in (2, 3):\n                        v = hapus(v)\n                    X.append(v)\n                    y.append(t)\n            return X, np.array(y)\n        cv = CountVectorizer(token_pattern=r\"\\S+\", lowercase=False)\n        cv.fit([teks(np.arange(nc * nf))])\n        for mode in range(4):\n            X, y = aug(mode) if mode else (Xd, yd)\n            m = LogisticRegression(max_iter=2000).fit(cv.transform([teks(w) for w in X]), y)\n            hasil[mode].append(m.score(cv.transform([teks(w) for w in Xe]), ye))\n    print(nd, *[round(float(np.mean(hasil[k])), 3) for k in range(4)])",
+              "expected_output_note": "seratus konsep dengan tiga bentuk kata, dokumen lima belas kata, dua topik yang berbagi delapan puluh persen distribusi konsep, regresi logistik pada bag of words, rata rata sepuluh ulangan\ndokumen latih | tanpa augmentasi | ganti sinonim | hapus kata | keduanya\n10 0.508 0.518 0.514 0.519\n20 0.532 0.555 0.539 0.555\n50 0.588 0.63 0.595 0.625\n200 0.672 0.729 0.682 0.731",
+              "explanation": "Kode membuat dokumen sintetis dari seratus konsep, masing masing punya tiga bentuk kata yang dipilih acak. Dua topik berbagi delapan puluh persen distribusi konsep, dan tiap dokumen terdiri atas lima belas kata. Regresi logistik pada hitungan kata dilatih pada sepuluh sampai dua ratus dokumen, tanpa augmentasi, dengan penggantian sinonim setengah kata, dengan penghapusan dua puluh persen kata, dan dengan keduanya, masing masing lima salinan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca teks\n\nDengan sepuluh dokumen latih semuanya mendekati tebakan, sekitar nol koma lima nol delapan tanpa augmentasi dan sekitar nol koma lima satu sembilan dengan keduanya. Dengan dua puluh dokumen sekitar nol koma lima tiga dua lawan nol koma lima lima lima. Dengan lima puluh dokumen sekitar nol koma lima delapan delapan lawan nol koma enam dua lima. Dengan dua ratus dokumen sekitar nol koma enam tujuh dua lawan nol koma tujuh tiga satu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mana yang berguna\n\nPenggantian sinonim memberi hampir seluruh manfaat, sekitar nol koma tujuh dua sembilan pada dua ratus dokumen, sedangkan penghapusan kata hanya sekitar nol koma enam delapan dua. Alasannya, sinonim menghubungkan tiga bentuk kata yang sama konsepnya sehingga model tidak perlu melihat tiap bentuk di tiap topik. Ini bekerja karena kamus sinonim di simulasi benar. Kamus yang salah akan menukar kata yang berbeda arti."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ketahanan\n\nAugmentasi juga cara membuat model tahan terhadap gangguan yang akan muncul. Cara memeriksanya adalah menguji model pada versi data yang diganggu, bukan hanya data bersih."
+            },
+            {
+              "type": "code_example",
+              "filename": "ketahanan.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom scipy.ndimage import rotate\nfrom sklearn.svm import SVC\nprint(\"tiga ratus gambar latih, mesin vektor pendukung RBF, uji pada gambar asli dan yang diganggu, rata rata sepuluh ulangan\")\nprint(\"kondisi uji | tanpa augmentasi | augmentasi geser noise putar\")\nhasil = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    idx = r.permutation(len(Y))\n    tr, te = idx[:300], idx[300:]\n    X0 = [IM[i] for i in tr]\n    y0 = [Y[i] for i in tr]\n    X1, y1 = list(X0), list(y0)\n    for i in tr:\n        for _ in range(6):\n            im = geser_acak(r, IM[i])\n            im = np.clip(im + r.normal(0, 0.1, im.shape), 0, 1)\n            im = rotate(im, float(r.uniform(-10, 10)), reshape=False, order=1)\n            X1.append(im)\n            y1.append(Y[i])\n    m0 = SVC(C=10, gamma=0.02).fit(np.array(X0).reshape(len(X0), -1), np.array(y0))\n    m1 = SVC(C=10, gamma=0.02).fit(np.array(X1).reshape(len(X1), -1), np.array(y1))\n    Xt = IM[te]\n    yt = Y[te]\n    kond = {\n        \"asli\": Xt,\n        \"geser satu piksel\": np.array([geser_acak(r, im) for im in Xt]),\n        \"noise sedang\": np.clip(Xt + r.normal(0, 0.2, Xt.shape), 0, 1),\n        \"putar sepuluh derajat\": np.array([rotate(im, 10.0, reshape=False, order=1) for im in Xt]),\n    }\n    for k, v in kond.items():\n        f = v.reshape(len(v), -1)\n        hasil.setdefault(k, []).append((m0.score(f, yt), m1.score(f, yt)))\nfor k, v in hasil.items():\n    print(k, *[round(float(x), 3) for x in np.mean(v, axis=0)])",
+              "expected_output_note": "tiga ratus gambar latih, mesin vektor pendukung RBF, uji pada gambar asli dan yang diganggu, rata rata sepuluh ulangan\nkondisi uji | tanpa augmentasi | augmentasi geser noise putar\nasli 0.962 0.917\ngeser satu piksel 0.337 0.775\nnoise sedang 0.933 0.8\nputar sepuluh derajat 0.786 0.877",
+              "explanation": "Kode melatih mesin vektor pendukung RBF pada tiga ratus gambar angka, dengan dan tanpa enam salinan yang digeser, diberi noise, dan diputar. Model diuji pada gambar asli, bergeser satu piksel, ber noise sedang, dan diputar sepuluh derajat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca ketahanan\n\nTanpa augmentasi, akurasi pada gambar asli sekitar nol koma sembilan enam dua, pada gambar bergeser hanya sekitar nol koma tiga tiga tujuh, pada noise sedang sekitar nol koma sembilan tiga tiga, dan pada gambar diputar sekitar nol koma tujuh delapan enam. Dengan augmentasi, nilainya sekitar nol koma sembilan satu tujuh, nol koma tujuh tujuh lima, nol koma delapan, dan nol koma delapan tujuh tujuh."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa hasil mixup pada dua bulan sabit?",
+            "options": [
+              "Naik tajam",
+              "Tidak membantu"
+            ],
+            "answer_index": 1,
+            "explanation": "Akurasi turun dari sekitar nol koma sembilan nol sembilan ke sekitar nol koma delapan sembilan tujuh pada alfa satu.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Pertukaran",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Pertukaran\n\nAugmentasi menaikkan ketahanan terhadap geseran sekitar empat puluh poin persen dan terhadap putaran sembilan poin persen, tetapi menurunkan akurasi pada gambar asli sekitar lima poin persen. Pada noise sedang, augmentasi bahkan lebih buruk, dari sekitar nol koma sembilan tiga tiga ke sekitar nol koma delapan. Penyebabnya mungkin geseran dan putaran besar mengubah gambar jauh dari data asli, tetapi kita tidak menguji dugaan itu di sini. Yang pasti, tidak semua ketahanan datang bersama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memilih dengan data\n\nKarena ada pertukaran, putuskan dengan data. Susun set uji yang mewakili dunia nyata, termasuk persentase gangguan yang sebenarnya muncul, lalu pilih augmentasi yang memberi hasil terbaik pada campuran itu. Jangan memilih hanya dari akurasi gambar bersih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Noise bukan satu ukuran\n\nNoise yang sama pada semua fitur tidak selalu masuk akal. Fitur yang berupa hitungan, kategori yang di kodekan sebagai angka, atau nilai yang dibatasi tidak boleh digeser sembarangan. Beri noise hanya pada fitur kontinu dan skalakan menurut sebaran tiap fitur, atau gunakan pengetahuan domain untuk menentukan besar gangguan yang wajar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Teks yang sebenarnya\n\nPada teks nyata, kamus sinonim jarang sebersih simulasi. Satu kata punya banyak makna, dan sinonim yang cocok di satu kalimat tidak cocok di kalimat lain. Alternatifnya menerjemahkan teks ke bahasa lain lalu kembali, atau memakai model bahasa untuk menulis ulang. Keduanya perlu diperiksa pada sampel untuk memastikan label tetap benar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengukur dengan ulangan\n\nSelisih beberapa poin persen pada data kecil mudah muncul hanya karena acak. Ulangi percobaan dengan benih berbeda dan laporkan rata rata serta sebarannya. Pada contoh ini kita merata ratakan sepuluh ulangan, tetapi pada data nyata dengan pelatihan mahal, minimal bandingkan beberapa benih sebelum menyimpulkan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi atau gambar kecil, modelnya tidak dituning dengan serius, kamus sinonim di simulasi sempurna, dan mixup hanya diuji pada satu bentuk data. Hasil pada data nyata dapat berbeda, terutama untuk teks."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: memakai noise tanpa memilih besarnya; menganggap mixup selalu membantu; memakai kamus sinonim yang tidak diperiksa; dan hanya menguji pada data bersih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nNoise pada data tabular punya besar yang paling baik di tengah. Mixup bergantung pada asumsi linear antar contoh. Sinonim memberi manfaat besar pada teks bila kamusnya benar. Ketahanan harus diukur pada gangguan yang nyata, dan ada pertukaran dengan akurasi bersih."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa penggantian sinonim membantu pada teks sintetis?",
+            "options": [
+              "Menghubungkan bentuk kata yang satu konsep",
+              "Menambah topik"
+            ],
+            "answer_index": 0,
+            "explanation": "Pada dua ratus dokumen akurasi naik dari sekitar nol koma enam tujuh dua ke sekitar nol koma tujuh dua sembilan.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H3-05-2-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `hapus_kata(tokens, p, benih)` yang memakai `random.Random(benih)` dan mempertahankan tiap token bila `rng.random() >= p`, dalam urutan aslinya.",
+          "note": "Bila semua terhapus, kembalikan daftar berisi token pertama. Daftar kosong menghasilkan daftar kosong. Impor `random` di dalam fungsi.",
+          "filename": "solution.py",
+          "starter_code": "def hapus_kata(tokens, p, benih):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "hapus_kata(['a', 'b', 'c'], 0, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hapus_kata(['a', 'b', 'c'], 0, 1) == ['a', 'b', 'c']"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "hapus_kata(['a', 'b', 'c'], 1, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hapus_kata(['a', 'b', 'c'], 1, 1) == ['a']"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "hapus_kata([], 0.5, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hapus_kata([], 0.5, 1) == []"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "len(r)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "r = hapus_kata(['a', 'b', 'c', 'd', 'e', 'f'], 0.5, 3)\nassert len(r) >= 1 and r == sorted(r)"
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "hapus_kata(['a', 'b', 'c', 'd', 'e', 'f'], 0....",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hapus_kata(['a', 'b', 'c', 'd', 'e', 'f'], 0.5, 3) == r"
+              }
+            ]
+          },
+          "hint": "Buat satu generator dan jalankan satu panggilan acak per token.",
+          "solution": "def hapus_kata(tokens, p, benih):\n    import random\n    if not tokens:\n        return []\n    rng = random.Random(benih)\n    sisa = [t for t in tokens if rng.random() >= p]\n    return sisa if sisa else [tokens[0]]",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-05-2-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `tukar_sinonim(tokens, kamus, p, benih)` yang memakai `random.Random(benih)`.",
+          "note": "Untuk tiap token yang ada di `kamus`, tarik `rng.random()` dan bila hasilnya kurang dari `p`, ganti dengan `rng.choice(kamus[token])`. Token lain tidak diubah. Impor `random` di dalam fungsi.",
+          "filename": "solution.py",
+          "starter_code": "def tukar_sinonim(tokens, kamus, p, benih):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "tukar_sinonim(['a', 'b'], {'a': ['x']}, 1, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tukar_sinonim(['a', 'b'], {'a': ['x']}, 1, 1) == ['x', 'b']"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "tukar_sinonim(['a', 'b'], {'a': ['x']}, 0, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tukar_sinonim(['a', 'b'], {'a': ['x']}, 0, 1) == ['a', 'b']"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "tukar_sinonim([], {}, 1, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tukar_sinonim([], {}, 1, 1) == []"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "all(t in ('x', 'y') for t in r)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "r = tukar_sinonim(['a', 'a'], {'a': ['x', 'y']}, 1, 2)\nassert all(t in ('x', 'y') for t in r) and len(r) == 2"
+              }
+            ]
+          },
+          "hint": "Tarik angka acak hanya untuk token yang ada di kamus.",
+          "solution": "def tukar_sinonim(tokens, kamus, p, benih):\n    import random\n    rng = random.Random(benih)\n    out = []\n    for t in tokens:\n        if t in kamus and rng.random() < p:\n            out.append(rng.choice(kamus[t]))\n        else:\n            out.append(t)\n    return out",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-05-2-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `mixup(x1, x2, lam)` yang mengembalikan daftar `lam * a + (1 - lam) * b` untuk tiap pasangan fitur, dibulatkan empat desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def mixup(x1, x2, lam):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "mixup([0, 10], [10, 0], 0.3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert mixup([0, 10], [10, 0], 0.3) == [7.0, 3.0]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "mixup([1, 2], [3, 4], 1.0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert mixup([1, 2], [3, 4], 1.0) == [1.0, 2.0]"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "mixup([1, 2], [3, 4], 0.0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert mixup([1, 2], [3, 4], 0.0) == [3.0, 4.0]"
+              }
+            ]
+          },
+          "hint": "Pakai zip.",
+          "solution": "def mixup(x1, x2, lam):\n    return [round(lam * a + (1 - lam) * b, 4) for a, b in zip(x1, x2)]",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-05-2-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `prediksi_tta(daftar)` yang menerima daftar vektor peluang, satu per versi transformasi, dan mengembalikan pasangan `(rata, indeks)` dengan `rata` adalah rata rata per kelas dibulatkan empat desimal dan `indeks` adalah indeks nilai terbesar, yang pertama bila seri.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def prediksi_tta(daftar):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "prediksi_tta([[0.2, 0.8], [0.6, 0.4]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert prediksi_tta([[0.2, 0.8], [0.6, 0.4]]) == ([0.4, 0.6], 1)"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "prediksi_tta([[0.5, 0.5]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert prediksi_tta([[0.5, 0.5]]) == ([0.5, 0.5], 0)"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "prediksi_tta([[0.1, 0.9], [0.3, 0.7], [0.2, 0...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert prediksi_tta([[0.1, 0.9], [0.3, 0.7], [0.2, 0.8]]) == ([0.2, 0.8], 1)"
+              }
+            ]
+          },
+          "hint": "Rata ratakan per kolom lalu cari indeks puncak.",
+          "solution": "def prediksi_tta(daftar):\n    n = len(daftar)\n    k = len(daftar[0])\n    rata = [round(sum(v[j] for v in daftar) / n, 4) for j in range(k)]\n    puncak = max(rata)\n    return rata, rata.index(puncak)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Bagaimana bentuk manfaat noise terhadap besar noise di contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Seperti lonceng, terbaik di tengah",
+              "description": ""
+            },
+            {
+              "label": "Selalu naik",
+              "description": ""
+            },
+            {
+              "label": "Selalu turun",
+              "description": ""
+            },
+            {
+              "label": "Datar",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat puncak.",
+          "explanation": "Puncak sekitar nol koma delapan tiga lima pada noise nol koma tiga."
+        },
+        {
+          "q": "Apa hasil mixup pada dua bulan sabit?",
+          "code": null,
+          "options": [
+            {
+              "label": "Tidak membantu",
+              "description": ""
+            },
+            {
+              "label": "Naik tajam",
+              "description": ""
+            },
+            {
+              "label": "Menaikkan semua",
+              "description": ""
+            },
+            {
+              "label": "Model tidak jalan",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan.",
+          "explanation": "Akurasi turun dari sekitar nol koma sembilan nol sembilan ke sekitar nol koma delapan sembilan tujuh pada alfa satu."
+        },
+        {
+          "q": "Mengapa penggantian sinonim membantu pada teks sintetis?",
+          "code": null,
+          "options": [
+            {
+              "label": "Menghubungkan bentuk kata yang satu konsep",
+              "description": ""
+            },
+            {
+              "label": "Menambah topik",
+              "description": ""
+            },
+            {
+              "label": "Menghapus kata",
+              "description": ""
+            },
+            {
+              "label": "Menambah kelas",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Konsep.",
+          "explanation": "Pada dua ratus dokumen akurasi naik dari sekitar nol koma enam tujuh dua ke sekitar nol koma tujuh dua sembilan."
+        },
+        {
+          "q": "Apa harga augmentasi geser noise putar di contoh ketahanan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Akurasi gambar asli turun sekitar lima poin",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada",
+              "description": ""
+            },
+            {
+              "label": "Model jadi lambat",
+              "description": ""
+            },
+            {
+              "label": "Kelas hilang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Gambar asli.",
+          "explanation": "Dari sekitar nol koma sembilan enam dua ke sekitar nol koma sembilan satu tujuh."
+        },
+        {
+          "q": "Bagaimana memutuskan augmentasi yang dipakai?",
+          "code": null,
+          "options": [
+            {
+              "label": "Ukur pada set uji yang mewakili dunia nyata",
+              "description": ""
+            },
+            {
+              "label": "Pilih yang paling banyak",
+              "description": ""
+            },
+            {
+              "label": "Pilih acak",
+              "description": ""
+            },
+            {
+              "label": "Pakai semuanya",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Data nyata.",
+          "explanation": "Ada pertukaran antara akurasi bersih dan ketahanan."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Memakai noise tanpa memilih besarnya. Lebih baik: Pilih besar noise di validasi, biasanya sebagai pecahan simpangan baku fitur.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Memakai noise tanpa memilih besarnya.",
+          "fix": "Pilih besar noise di validasi, biasanya sebagai pecahan simpangan baku fitur."
+        },
+        {
+          "mistake": "Menganggap mixup selalu membantu.",
+          "fix": "Uji pada data sendiri dan periksa asumsi linear antar contoh."
+        },
+        {
+          "mistake": "Menguji ketahanan hanya pada data bersih.",
+          "fix": "Sertakan set uji dengan gangguan yang nyata."
+        }
+      ],
+      "summary": [
+        "Besar noise tabular memiliki nilai terbaik di tengah.",
+        "Mixup bergantung pada asumsi linear dan tidak selalu membantu.",
+        "Penggantian sinonim membantu bila kamusnya benar.",
+        "Ukur ketahanan pada gangguan nyata dan terima pertukarannya."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Augmentasi tabular dan teks, mixup, dan ketahanan"
+          },
+          {
+            "type": "text",
+            "source": "Kode memakai seratus butir latih dengan dua puluh fitur, lima di antaranya informatif, dan menambahkan lima salinan ber noise dengan simpangan baku nol koma satu sampai satu kali simpangan baku fitur. Hutan acak dilatih dan diuji pada lima ribu butir, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import make_classification\nfrom sklearn.ensemble import RandomForestClassifier\nprint(\"seratus butir latih, dua puluh fitur, lima salinan ber noise, hutan acak, rata rata sepuluh ulangan\")\nprint(\"simpangan baku noise | akurasi uji\")\nhasil = {}\nfor s in range(10):\n    X, y = make_classification(n_samples=5100, n_features=20, n_informative=5, n_redundant=3, class_sep=1.0, random_state=s)\n    Xa, ya, Xt, yt = X[:100], y[:100], X[100:], y[100:]\n    r = np.random.default_rng(s)\n    sd = Xa.std(axis=0)\n    for sg in [0.0, 0.1, 0.3, 0.6, 1.0]:\n        if sg == 0.0:\n            Xs, ys = Xa, ya\n        else:\n            Xs = np.vstack([Xa] + [Xa + r.normal(0, 1, Xa.shape) * sd * sg for _ in range(5)])\n            ys = np.concatenate([ya] * 6)\n        m = RandomForestClassifier(60, random_state=s, n_jobs=1).fit(Xs, ys)\n        hasil.setdefault(sg, []).append(m.score(Xt, yt))\nfor sg, v in hasil.items():\n    print(sg, round(float(np.mean(v)), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih jaringan kecil pada enam puluh titik dua bulan sabit dengan tiga ratus butir mixup untuk alfa nol koma dua, nol koma empat, dan satu, dibandingkan dengan tanpa mixup, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nimport warnings\nwarnings.filterwarnings(\"ignore\")\nfrom sklearn.neural_network import MLPClassifier\nfrom sklearn.datasets import make_moons\nprint(\"dua bulan sabit, enam puluh butir latih, jaringan kecil, mixup dengan lima salinan, rata rata sepuluh ulangan\")\nprint(\"alfa mixup | akurasi uji\")\nhasil = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y = make_moons(5060, noise=0.25, random_state=s)\n    Xa, ya, Xt, yt = X[:60], y[:60], X[60:], y[60:]\n    for al in [None, 0.2, 0.4, 1.0]:\n        if al is None:\n            Xs, ys = Xa, ya\n        else:\n            n = 300\n            i, j = r.integers(0, 60, n), r.integers(0, 60, n)\n            lam = r.beta(al, al, (n, 1))\n            Xm = lam * Xa[i] + (1 - lam) * Xa[j]\n            ym = np.where(lam[:, 0] >= 0.5, ya[i], ya[j])\n            Xs, ys = np.vstack([Xa, Xm]), np.concatenate([ya, ym])\n        m = MLPClassifier((32, 32), max_iter=800, random_state=s).fit(Xs, ys)\n        hasil.setdefault(al, []).append(m.score(Xt, yt))\nfor al, v in hasil.items():\n    print(al, round(float(np.mean(v)), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat dokumen sintetis dari seratus konsep, masing masing punya tiga bentuk kata yang dipilih acak. Dua topik berbagi delapan puluh persen distribusi konsep, dan tiap dokumen terdiri atas lima belas kata. Regresi logistik pada hitungan kata dilatih pada sepuluh sampai dua ratus dokumen, tanpa augmentasi, dengan penggantian sinonim setengah kata, dengan penghapusan dua puluh persen kata, dan dengan keduanya, masing masing lima salinan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.feature_extraction.text import CountVectorizer\nfrom sklearn.linear_model import LogisticRegression\nnc, nf, L = 100, 3, 15\ndef siapkan(r):\n    dasar = r.dirichlet(np.full(nc, 0.3))\n    pa = 0.8 * dasar + 0.2 * r.dirichlet(np.full(nc, 0.3))\n    pb = 0.8 * dasar + 0.2 * r.dirichlet(np.full(nc, 0.3))\n    return pa, pb\ndef dok(r, p, n):\n    c = r.choice(nc, n, p=p)\n    f = r.integers(0, nf, n)\n    return c * nf + f\ndef teks(w):\n    return \" \".join(\"w%d\" % t for t in w)\nprint(\"seratus konsep dengan tiga bentuk kata, dokumen lima belas kata, dua topik yang berbagi delapan puluh persen distribusi konsep, regresi logistik pada bag of words, rata rata sepuluh ulangan\")\nprint(\"dokumen latih | tanpa augmentasi | ganti sinonim | hapus kata | keduanya\")\nfor nd in [10, 20, 50, 200]:\n    hasil = {k: [] for k in range(4)}\n    for s in range(10):\n        r = np.random.default_rng(s)\n        pa, pb = siapkan(r)\n        def buat(n):\n            y = r.integers(0, 2, n)\n            return [dok(r, pa if t == 0 else pb, L) for t in y], y\n        Xd, yd = buat(nd)\n        Xe, ye = buat(3000)\n        def sinonim(w, p=0.5):\n            w = w.copy()\n            m = r.random(len(w)) < p\n            w[m] = (w[m] // nf) * nf + r.integers(0, nf, m.sum())\n            return w\n        def hapus(w, p=0.2):\n            return w[r.random(len(w)) >= p]\n        def aug(mode):\n            X, y = list(Xd), list(yd)\n            for w, t in zip(Xd, yd):\n                for _ in range(5):\n                    v = w\n                    if mode in (1, 3):\n                        v = sinonim(v)\n                    if mode in (2, 3):\n                        v = hapus(v)\n                    X.append(v)\n                    y.append(t)\n            return X, np.array(y)\n        cv = CountVectorizer(token_pattern=r\"\\S+\", lowercase=False)\n        cv.fit([teks(np.arange(nc * nf))])\n        for mode in range(4):\n            X, y = aug(mode) if mode else (Xd, yd)\n            m = LogisticRegression(max_iter=2000).fit(cv.transform([teks(w) for w in X]), y)\n            hasil[mode].append(m.score(cv.transform([teks(w) for w in Xe]), ye))\n    print(nd, *[round(float(np.mean(hasil[k])), 3) for k in range(4)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih mesin vektor pendukung RBF pada tiga ratus gambar angka, dengan dan tanpa enam salinan yang digeser, diberi noise, dan diputar. Model diuji pada gambar asli, bergeser satu piksel, ber noise sedang, dan diputar sepuluh derajat."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom scipy.ndimage import rotate\nfrom sklearn.svm import SVC\nprint(\"tiga ratus gambar latih, mesin vektor pendukung RBF, uji pada gambar asli dan yang diganggu, rata rata sepuluh ulangan\")\nprint(\"kondisi uji | tanpa augmentasi | augmentasi geser noise putar\")\nhasil = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    idx = r.permutation(len(Y))\n    tr, te = idx[:300], idx[300:]\n    X0 = [IM[i] for i in tr]\n    y0 = [Y[i] for i in tr]\n    X1, y1 = list(X0), list(y0)\n    for i in tr:\n        for _ in range(6):\n            im = geser_acak(r, IM[i])\n            im = np.clip(im + r.normal(0, 0.1, im.shape), 0, 1)\n            im = rotate(im, float(r.uniform(-10, 10)), reshape=False, order=1)\n            X1.append(im)\n            y1.append(Y[i])\n    m0 = SVC(C=10, gamma=0.02).fit(np.array(X0).reshape(len(X0), -1), np.array(y0))\n    m1 = SVC(C=10, gamma=0.02).fit(np.array(X1).reshape(len(X1), -1), np.array(y1))\n    Xt = IM[te]\n    yt = Y[te]\n    kond = {\n        \"asli\": Xt,\n        \"geser satu piksel\": np.array([geser_acak(r, im) for im in Xt]),\n        \"noise sedang\": np.clip(Xt + r.normal(0, 0.2, Xt.shape), 0, 1),\n        \"putar sepuluh derajat\": np.array([rotate(im, 10.0, reshape=False, order=1) for im in Xt]),\n    }\n    for k, v in kond.items():\n        f = v.reshape(len(v), -1)\n        hasil.setdefault(k, []).append((m0.score(f, yt), m1.score(f, yt)))\nfor k, v in hasil.items():\n    print(k, *[round(float(x), 3) for x in np.mean(v, axis=0)])"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H3-05-3",
+      "title": "Data sintetis, augmentasi kelas langka, augmentasi saat uji, dan pemeriksaan label",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menilai kapan data sintetis dari generator yang dipelajari membantu",
+        "Mengaugmentasi kelas langka dan membandingkannya dengan duplikasi",
+        "Menguji augmentasi saat pengujian dan memahami syaratnya",
+        "Mengukur seberapa sering transformasi menjaga label"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Data sintetis",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Data sintetis\n\nSelain mengubah contoh yang ada, kita dapat membuat contoh baru dari model generatif yang dipelajari dari data. Jika modelnya baik, contoh sintetis memperkaya data. Pertanyaannya apa yang sebenarnya ditambahkan: informasi baru, atau hanya asumsi yang kita masukkan ke generator."
+            },
+            {
+              "type": "code_example",
+              "filename": "data_sintetis.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"dua kelas Gauss sepuluh dimensi dengan kovarians sama, empat puluh butir nyata, generator Gauss per kelas dari data nyata, rata rata dua puluh ulangan\")\nprint(\"pelatihan | akurasi uji\")\nhasil = {}\nfor s in range(20):\n    r = np.random.default_rng(s)\n    d = 10\n    mu = r.normal(0, 0.45, d)\n    A = r.normal(0, 1, (d, d)) * 0.5 + np.eye(d)\n    def buat(n):\n        y = r.integers(0, 2, n)\n        X = r.normal(0, 1, (n, d)) @ A.T + np.where(y[:, None] == 1, mu, -mu)\n        return X, y\n    X, y = buat(40)\n    Xt, yt = buat(20000)\n    S = []\n    ys = []\n    for c in (0, 1):\n        Xc = X[y == c]\n        m_ = Xc.mean(0)\n        cov = np.cov(Xc.T) + 1e-3 * np.eye(d)\n        S.append(r.multivariate_normal(m_, cov, 1000))\n        ys.append(np.full(1000, c))\n    Xs, ys = np.vstack(S), np.concatenate(ys)\n    Xb, yb = buat(2000)\n    for n, (a, b) in {\"nyata empat puluh\": (X, y), \"nyata ditambah sintetis dua ribu\": (np.vstack([X, Xs]), np.concatenate([y, ys])), \"hanya sintetis dua ribu\": (Xs, ys), \"nyata dua ribu (batas atas)\": (Xb, yb)}.items():\n        m = LogisticRegression(max_iter=2000).fit(a, b)\n        hasil.setdefault(n, []).append(m.score(Xt, yt))\nfor n, v in hasil.items():\n    print(n, round(float(np.mean(v)), 3))",
+              "expected_output_note": "dua kelas Gauss sepuluh dimensi dengan kovarians sama, empat puluh butir nyata, generator Gauss per kelas dari data nyata, rata rata dua puluh ulangan\npelatihan | akurasi uji\nnyata empat puluh 0.917\nnyata ditambah sintetis dua ribu 0.964\nhanya sintetis dua ribu 0.964\nnyata dua ribu (batas atas) 0.983",
+              "explanation": "Kode membuat dua kelas Gauss sepuluh dimensi dengan kovarians yang sama dan hanya empat puluh butir nyata. Untuk tiap kelas, rata rata dan kovarians dipelajari dari data nyata, lalu seribu butir sintetis diambil per kelas. Regresi logistik dilatih pada data nyata, nyata ditambah sintetis, sintetis saja, dan dua ribu data nyata sebagai batas atas, rata rata dua puluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca data sintetis\n\nEmpat puluh butir nyata memberi akurasi sekitar nol koma sembilan satu tujuh. Ditambah dua ribu butir sintetis, akurasi naik ke sekitar nol koma sembilan enam empat, dan sintetis saja memberi hasil sama. Dua ribu data nyata memberi sekitar nol koma sembilan delapan tiga. Sintetis menutup sekitar tujuh puluh persen jarak ke batas atas."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengapa ini bekerja di sini\n\nKeberhasilan itu berasal dari kecocokan bentuk. Datanya memang Gauss, sehingga generator Gauss menebak bentuk yang benar, dan regresi logistik mendapat banyak contoh yang mengikuti bentuk itu. Data sintetis tidak memuat informasi di luar empat puluh butir nyata dan asumsi bentuk Gauss. Bila datanya bukan Gauss, generator yang sama menghasilkan contoh yang memandu model ke arah salah."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pelajaran dari sintetis\n\nData sintetis adalah cara menyuntikkan asumsi, bukan cara membuat data. Ia membantu bila asumsinya benar dan merugikan bila salah. Selalu validasi model yang dilatih dengan data sintetis pada data nyata yang terpisah, dan jangan pernah mengevaluasinya pada data sintetis."
+            },
+            {
+              "type": "text",
+              "markdown": "## Augmentasi untuk kelas langka\n\nAugmentasi sering dipakai pada kelas minoritas. Dua pilihan: menduplikasi contoh minoritas, atau membuat variasi baru dari mereka."
+            },
+            {
+              "type": "code_example",
+              "filename": "augmentasi_minoritas.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import f1_score, precision_score, recall_score\nprint(\"digit sembilan sebagai kelas positif langka: dua puluh positif dan lima ratus negatif latih, sepuluh salinan tambahan untuk positif, rata rata sepuluh ulangan\")\nprint(\"strategi | presisi | recall | F1\")\nhasil = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    pos = r.permutation(np.flatnonzero(Y == 9))\n    neg = r.permutation(np.flatnonzero(Y != 9))\n    tr = np.concatenate([pos[:20], neg[:500]])\n    te = np.concatenate([pos[20:], neg[500:]])\n    yt = (Y[te] == 9).astype(int)\n    Xt = IM[te].reshape(len(te), -1)\n    base = [IM[i] for i in tr]\n    yb = [int(Y[i] == 9) for i in tr]\n    for nama in [\"tanpa augmentasi\", \"duplikat positif\", \"geser positif\"]:\n        X, yy = list(base), list(yb)\n        if nama != \"tanpa augmentasi\":\n            for i in pos[:20]:\n                for _ in range(10):\n                    X.append(IM[i] if nama == \"duplikat positif\" else geser_acak(r, IM[i]))\n                    yy.append(1)\n        m = LogisticRegression(max_iter=3000).fit(np.array(X).reshape(len(X), -1), np.array(yy))\n        p = m.predict(Xt)\n        hasil.setdefault(nama, []).append((precision_score(yt, p, zero_division=0), recall_score(yt, p), f1_score(yt, p)))\nfor k, v in hasil.items():\n    print(k, *[round(float(x), 3) for x in np.mean(v, axis=0)])",
+              "expected_output_note": "digit sembilan sebagai kelas positif langka: dua puluh positif dan lima ratus negatif latih, sepuluh salinan tambahan untuk positif, rata rata sepuluh ulangan\nstrategi | presisi | recall | F1\ntanpa augmentasi 1.0 0.451 0.619\nduplikat positif 0.924 0.823 0.869\ngeser positif 0.765 0.486 0.592",
+              "explanation": "Kode menjadikan angka sembilan sebagai kelas positif langka dengan dua puluh positif dan lima ratus negatif untuk pelatihan. Tiap positif diberi sepuluh salinan tambahan, berupa duplikat persis atau geseran satu piksel, lalu presisi, recall, dan F1 dihitung pada sisa data, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca kelas langka\n\nTanpa augmentasi presisi sempurna, sekitar satu koma nol nol nol, tetapi recall hanya sekitar nol koma empat lima satu dan F1 sekitar nol koma enam satu sembilan. Duplikat positif memberi presisi sekitar nol koma sembilan dua empat, recall sekitar nol koma delapan dua tiga, dan F1 sekitar nol koma delapan enam sembilan. Positif yang digeser memberi presisi sekitar nol koma tujuh enam lima, recall sekitar nol koma empat delapan enam, dan F1 sekitar nol koma lima sembilan dua."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang sebenarnya ditambahkan data sintetis dari generator yang dipelajari?",
+            "options": [
+              "Asumsi bentuk data, bukan informasi baru",
+              "Label baru yang pasti benar"
+            ],
+            "answer_index": 0,
+            "explanation": "Sintetis menutup sekitar tujuh puluh persen jarak karena bentuk Gauss cocok dengan data.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Arti hasilnya",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Arti hasilnya\n\nDuplikasi bekerja seperti bobot kelas, yaitu menggeser keputusan ke arah positif, dan di sini menaikkan F1 sekitar dua puluh lima poin. Geseran justru lebih buruk, karena data uji terpusat dan geseran menambahkan variasi yang tidak muncul. Ini kembali ke pelajaran pertama: transformasi harus meniru variasi nyata, termasuk saat dipakai untuk kelas langka."
+            },
+            {
+              "type": "text",
+              "markdown": "## Augmentasi saat pengujian\n\nAugmentasi dapat juga diterapkan saat model dipakai: prediksi dibuat untuk beberapa versi masukan lalu peluangnya dirata ratakan. Cara ini disebut augmentasi saat uji."
+            },
+            {
+              "type": "code_example",
+              "filename": "augmentasi_saat_uji.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"seratus gambar latih, rata rata peluang atas sembilan versi geser pada saat uji, rata rata sepuluh ulangan\")\nprint(\"model | uji biasa | uji dengan augmentasi saat uji\")\nhasil = {}\ndd = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]\nfor s in range(10):\n    r = np.random.default_rng(s)\n    idx = r.permutation(len(Y))\n    tr, te = idx[:100], idx[100:]\n    X0 = [IM[i] for i in tr]\n    y0 = [Y[i] for i in tr]\n    X1, y1 = list(X0), list(y0)\n    for i in tr:\n        for _ in range(5):\n            X1.append(geser_acak(r, IM[i]))\n            y1.append(Y[i])\n    for nama, (X, yy) in {\"tanpa augmentasi latih\": (X0, y0), \"dengan augmentasi latih\": (X1, y1)}.items():\n        m = LogisticRegression(max_iter=3000).fit(np.array(X).reshape(len(X), -1), np.array(yy))\n        Xt = IM[te]\n        yt = Y[te]\n        p0 = m.predict_proba(Xt.reshape(len(Xt), -1))\n        pa = np.mean([m.predict_proba(np.array([geser(im, dx, dy) for im in Xt]).reshape(len(Xt), -1)) for dx, dy in dd], axis=0)\n        hasil.setdefault(nama, []).append((float((m.classes_[p0.argmax(1)] == yt).mean()), float((m.classes_[pa.argmax(1)] == yt).mean())))\nfor k, v in hasil.items():\n    print(k, *[round(float(x), 3) for x in np.mean(v, axis=0)])",
+              "expected_output_note": "seratus gambar latih, rata rata peluang atas sembilan versi geser pada saat uji, rata rata sepuluh ulangan\nmodel | uji biasa | uji dengan augmentasi saat uji\ntanpa augmentasi latih 0.884 0.599\ndengan augmentasi latih 0.781 0.778",
+              "explanation": "Kode melatih regresi logistik pada seratus gambar angka, dengan dan tanpa lima salinan geser per gambar. Pada saat uji, peluang dirata ratakan atas sembilan versi gambar yang digeser nol atau satu piksel ke tiap arah dan dibandingkan dengan prediksi biasa."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca augmentasi saat uji\n\nPada model tanpa augmentasi latih, prediksi biasa mencapai sekitar nol koma delapan delapan empat, tetapi dengan augmentasi saat uji turun ke sekitar nol koma lima sembilan sembilan. Pada model berlatih dengan augmentasi, hasilnya sekitar nol koma tujuh delapan satu lawan nol koma tujuh tujuh delapan, praktis sama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Syarat augmentasi saat uji\n\nAugmentasi saat uji hanya membantu bila model sudah dilatih untuk tahan terhadap transformasi itu. Bila tidak, versi yang digeser memberi suara yang salah dan merusak rata rata. Pada contoh ini, bahkan ketika model dilatih dengan geseran, tidak ada manfaat nyata, karena gambar uji sudah terpusat. Ia berguna ketika data uji memang bervariasi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memeriksa label\n\nKita mulai dengan syarat bahwa transformasi menjaga label. Bagaimana memastikannya? Salah satu cara adalah memakai pengawas, yaitu model kuat yang sudah dilatih, dan menghitung seberapa sering ia masih benar setelah transformasi pada gambar yang semula dikenalinya."
+            },
+            {
+              "type": "code_example",
+              "filename": "pengawas_label.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom scipy.ndimage import rotate\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(64)\nidx = r.permutation(len(Y))\ntr, te = idx[:1000], idx[1000:]\nm = LogisticRegression(max_iter=3000).fit(IM[tr].reshape(len(tr), -1), Y[tr])\nXt, yt = IM[te], Y[te]\np0 = m.predict(Xt.reshape(len(Xt), -1))\nok = p0 == yt\nprint(\"pengawas: regresi logistik dari seribu gambar, akurasi pada gambar asli\", round(float(ok.mean()), 3))\nprint(\"tingkat label bertahan = peluang pengawas masih benar setelah transformasi, pada gambar yang semula benar\")\nprint(\"transformasi | tingkat label bertahan\")\ndef ukur(f):\n    v = np.array([f(im) for im in Xt])\n    p = m.predict(v.reshape(len(v), -1))\n    return float((p[ok] == yt[ok]).mean())\nfor k in [1, 2, 3]:\n    print(\"geser\", k, \"piksel\", round(ukur(lambda im: geser_acak(r, im, k)), 3))\nfor a in [10, 30, 60, 90, 180]:\n    print(\"putar\", a, \"derajat\", round(ukur(lambda im: rotate(im, float(a), reshape=False, order=1)), 3))\nfor sg in [0.1, 0.3, 0.6]:\n    print(\"noise\", sg, round(ukur(lambda im: np.clip(im + r.normal(0, sg, im.shape), 0, 1)), 3))\nprint(\"balik horizontal\", round(ukur(lambda im: im[:, ::-1]), 3))\nprint(\"balik vertikal\", round(ukur(lambda im: im[::-1, :]), 3))",
+              "expected_output_note": "pengawas: regresi logistik dari seribu gambar, akurasi pada gambar asli 0.966\ntingkat label bertahan = peluang pengawas masih benar setelah transformasi, pada gambar yang semula benar\ntransformasi | tingkat label bertahan\ngeser 1 piksel 0.306\ngeser 2 piksel 0.149\ngeser 3 piksel 0.125\nputar 10 derajat 0.739\nputar 30 derajat 0.301\nputar 60 derajat 0.113\nputar 90 derajat 0.092\nputar 180 derajat 0.418\nnoise 0.1 0.979\nnoise 0.3 0.883\nnoise 0.6 0.597\nbalik horizontal 0.438\nbalik vertikal 0.4",
+              "explanation": "Kode melatih regresi logistik dari seribu gambar sebagai pengawas, lalu mengukur peluang pengawas masih benar setelah geseran satu sampai tiga piksel, putaran sepuluh sampai seratus delapan puluh derajat, noise, dan balikan, hanya pada gambar yang semula dikenalinya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pengawas\n\nPengawas benar pada sekitar nol koma sembilan enam enam gambar asli. Setelah noise nol koma satu, tingkat bertahan sekitar nol koma sembilan tujuh sembilan, noise nol koma tiga sekitar nol koma delapan delapan tiga, dan noise nol koma enam sekitar nol koma lima sembilan tujuh. Putaran sepuluh derajat sekitar nol koma tujuh tiga sembilan, tiga puluh derajat sekitar nol koma tiga nol satu, dan sembilan puluh derajat sekitar nol koma nol sembilan dua. Geseran satu piksel hanya sekitar nol koma tiga nol enam. Balikan horizontal sekitar nol koma empat tiga delapan dan vertikal sekitar nol koma empat."
+            }
+          ],
+          "quick_check": {
+            "question": "Strategi mana yang terbaik untuk kelas langka pada contoh angka sembilan?",
+            "options": [
+              "Geser positif",
+              "Duplikat positif"
+            ],
+            "answer_index": 1,
+            "explanation": "F1 sekitar nol koma delapan enam sembilan lawan nol koma lima sembilan dua dan nol koma enam satu sembilan.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Hati hati menafsirkan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Hati hati menafsirkan\n\nAngka rendah pada geseran satu piksel tidak berarti geseran mengubah label. Seorang manusia tetap membaca angka yang bergeser satu piksel, jadi labelnya tetap benar. Yang gagal adalah pengawasnya, regresi logistik pada piksel mentah, yang tidak tahan geseran. Pengawas mengukur apakah model tertentu masih mengenali, bukan apakah label masih benar. Karena itu pengawas harus lebih kuat dari model yang dilatih, dan sampel hasil augmentasi sebaiknya juga dilihat langsung oleh manusia."
+            },
+            {
+              "type": "text",
+              "markdown": "## Cara praktis\n\nAmbil seratus sampel hasil augmentasi, lihat dengan mata, dan hitung berapa yang masih jelas berlabel sama. Bila sampel yang sama dinilai berbeda oleh pengawas dan manusia, percayai manusia dan catat bahwa pengawasnya terlalu lemah. Lakukan pemeriksaan ini tiap kali menambah jenis atau besar transformasi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kapan sintetis layak dicoba\n\nData sintetis layak dicoba bila data nyata sangat sedikit, bentuk data cukup dipahami untuk ditulis sebagai generator, dan ada cukup data nyata terpisah untuk memvalidasi hasilnya. Contohnya data sensor yang mengikuti hukum fisika yang diketahui, atau data keuangan dengan struktur yang jelas. Bila bentuk datanya tidak dipahami, generator yang dipelajari dari sedikit data hanya meniru kekeliruan data itu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Privasi dan sintetis\n\nData sintetis juga dipakai untuk melindungi privasi, tetapi sintetis yang dipelajari dari data asli dapat membocorkan contoh aslinya bila generatornya menghafal. Jangan menganggap data sintetis otomatis aman untuk dibagikan. Periksa apakah ada butir sintetis yang hampir sama dengan butir asli sebelum membagikannya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kelas langka dan jenis augmentasi\n\nPada kelas langka, augmentasi bukan pengganti pengumpulan contoh positif yang sungguhan. Duplikasi dan transformasi memperbanyak yang sudah ada, tetapi tidak menambah keragaman positif di luar dua puluh contoh. Bila ada kesempatan, tambah contoh positif baru lewat pelabelan terarah seperti active learning pada modul sebelumnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menggabungkan semuanya\n\nUrutan kerja yang masuk akal: perbaiki data dan label lebih dulu, tentukan variasi nyata yang ingin ditahan model, pilih transformasi yang menjaga label untuk variasi itu, periksa labelnya dengan pengawas dan mata manusia, lalu ukur pada set uji yang mewakili dunia nyata, dan hanya pertahankan augmentasi yang terbukti membantu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi atau gambar kecil, generator sintetis kebetulan sama bentuknya dengan data, dan pengawas adalah model linear sederhana. Hasil pada gambar besar, teks nyata, atau data tabular nyata dapat berbeda."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: mengevaluasi model pada data sintetis; memakai generator yang bentuknya salah; memakai augmentasi saat uji pada model yang tidak dilatih untuk itu; dan menganggap pengawas yang lemah sebagai bukti bahwa label berubah."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nData sintetis memasukkan asumsi, bukan informasi baru. Augmentasi kelas langka harus sesuai variasi nyata. Augmentasi saat uji butuh model yang tahan. Periksa label dengan pengawas yang kuat dan mata manusia."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa augmentasi saat uji merusak model tanpa augmentasi latih?",
+            "options": [
+              "Versi yang digeser memberi suara salah pada rata rata",
+              "Gambar hilang"
+            ],
+            "answer_index": 0,
+            "explanation": "Akurasi turun dari sekitar nol koma delapan delapan empat ke sekitar nol koma lima sembilan sembilan.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H3-05-3-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `kepatuhan_label(asli, setelah)` yang mengembalikan proporsi posisi tempat label sama, dibulatkan tiga desimal, dan `None` bila daftar kosong.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def kepatuhan_label(asli, setelah):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "kepatuhan_label([1, 2, 3, 4], [1, 2, 0, 0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kepatuhan_label([1, 2, 3, 4], [1, 2, 0, 0]) == 0.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "kepatuhan_label([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kepatuhan_label([], []) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "kepatuhan_label([1], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kepatuhan_label([1], [1]) == 1.0"
+              }
+            ]
+          },
+          "hint": "Bagi jumlah yang sama dengan jumlah butir.",
+          "solution": "def kepatuhan_label(asli, setelah):\n    if not asli:\n        return None\n    return round(sum(1 for a, b in zip(asli, setelah) if a == b) / len(asli), 3)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-05-3-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `augmentasi_minoritas(X, y, k)` yang mengembalikan pasangan `(X2, y2)`: salinan `X` dan `y` ditambah `k` salinan tiap butir kelas minoritas di akhir.",
+          "note": "Minoritas adalah label yang lebih jarang, dengan label `1` bila seri.",
+          "filename": "solution.py",
+          "starter_code": "def augmentasi_minoritas(X, y, k):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "augmentasi_minoritas([[1], [2], [3]], [0, 0, ...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert augmentasi_minoritas([[1], [2], [3]], [0, 0, 1], 2) == ([[1], [2], [3], [3], [3]], [0, 0, 1, 1, 1])"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "augmentasi_minoritas([[1]], [0], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert augmentasi_minoritas([[1]], [0], 3) == ([[1]], [0])"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "augmentasi_minoritas([[1], [2]], [0, 1], 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert augmentasi_minoritas([[1], [2]], [0, 1], 1) == ([[1], [2], [2]], [0, 1, 1])"
+              }
+            ]
+          },
+          "hint": "Tentukan label minoritas dulu.",
+          "solution": "def augmentasi_minoritas(X, y, k):\n    n1 = sum(1 for v in y if v == 1)\n    minor = 1 if n1 <= len(y) - n1 else 0\n    X2, y2 = list(X), list(y)\n    for a, b in zip(X, y):\n        if b == minor:\n            for _ in range(k):\n                X2.append(a)\n                y2.append(b)\n    return X2, y2",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-05-3-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `kebocoran_salinan(id_latih, id_val)` yang menerima identitas gambar asli untuk tiap butir latih dan validasi, dan mengembalikan jumlah butir validasi yang identitasnya juga ada di latih.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def kebocoran_salinan(id_latih, id_val):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "kebocoran_salinan([1, 2, 3], [3, 4, 3])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kebocoran_salinan([1, 2, 3], [3, 4, 3]) == 2"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "kebocoran_salinan([], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kebocoran_salinan([], [1]) == 0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "kebocoran_salinan([1], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kebocoran_salinan([1], []) == 0"
+              }
+            ]
+          },
+          "hint": "Ubah id latih menjadi himpunan.",
+          "solution": "def kebocoran_salinan(id_latih, id_val):\n    s = set(id_latih)\n    return sum(1 for i in id_val if i in s)",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-05-3-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `rata_per_kelas(X, y)` yang mengembalikan kamus dari tiap label, diurutkan menurut label, ke daftar rata rata tiap kolom fitur pada butir berlabel itu, dibulatkan tiga desimal.",
+          "note": "Daftar kosong menghasilkan kamus kosong.",
+          "filename": "solution.py",
+          "starter_code": "def rata_per_kelas(X, y):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "rata_per_kelas([[1, 2], [3, 4], [5, 6]], [0, ...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_per_kelas([[1, 2], [3, 4], [5, 6]], [0, 0, 1]) == {0: [2.0, 3.0], 1: [5.0, 6.0]}"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "rata_per_kelas([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_per_kelas([], []) == {}"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "rata_per_kelas([[1.0]], [7])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_per_kelas([[1.0]], [7]) == {7: [1.0]}"
+              }
+            ]
+          },
+          "hint": "Kelompokkan baris menurut label lalu rata ratakan per kolom.",
+          "solution": "def rata_per_kelas(X, y):\n    out = {}\n    for label in sorted(set(y)):\n        baris = [r for r, v in zip(X, y) if v == label]\n        out[label] = [round(sum(r[j] for r in baris) / len(baris), 3) for j in range(len(baris[0]))]\n    return out",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang sebenarnya ditambahkan data sintetis dari generator yang dipelajari?",
+          "code": null,
+          "options": [
+            {
+              "label": "Asumsi bentuk data, bukan informasi baru",
+              "description": ""
+            },
+            {
+              "label": "Label baru yang pasti benar",
+              "description": ""
+            },
+            {
+              "label": "Fitur baru",
+              "description": ""
+            },
+            {
+              "label": "Lebih banyak kelas",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bentuk generator.",
+          "explanation": "Sintetis menutup sekitar tujuh puluh persen jarak karena bentuk Gauss cocok dengan data."
+        },
+        {
+          "q": "Strategi mana yang terbaik untuk kelas langka pada contoh angka sembilan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Duplikat positif",
+              "description": ""
+            },
+            {
+              "label": "Geser positif",
+              "description": ""
+            },
+            {
+              "label": "Tanpa augmentasi",
+              "description": ""
+            },
+            {
+              "label": "Semua sama",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan F1.",
+          "explanation": "F1 sekitar nol koma delapan enam sembilan lawan nol koma lima sembilan dua dan nol koma enam satu sembilan."
+        },
+        {
+          "q": "Mengapa augmentasi saat uji merusak model tanpa augmentasi latih?",
+          "code": null,
+          "options": [
+            {
+              "label": "Versi yang digeser memberi suara salah pada rata rata",
+              "description": ""
+            },
+            {
+              "label": "Gambar hilang",
+              "description": ""
+            },
+            {
+              "label": "Kelas berubah",
+              "description": ""
+            },
+            {
+              "label": "Peluang menjadi satu",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Suara.",
+          "explanation": "Akurasi turun dari sekitar nol koma delapan delapan empat ke sekitar nol koma lima sembilan sembilan."
+        },
+        {
+          "q": "Mengapa tingkat bertahan geseran satu piksel rendah di contoh, padahal labelnya benar?",
+          "code": null,
+          "options": [
+            {
+              "label": "Pengawas linear tidak tahan geseran",
+              "description": ""
+            },
+            {
+              "label": "Label berubah",
+              "description": ""
+            },
+            {
+              "label": "Gambar hilang",
+              "description": ""
+            },
+            {
+              "label": "Pengawas terlalu kuat",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Pengawas.",
+          "explanation": "Manusia tetap membaca angka itu, jadi yang gagal adalah pengawas."
+        },
+        {
+          "q": "Bagaimana memeriksa augmentasi dengan baik?",
+          "code": null,
+          "options": [
+            {
+              "label": "Lihat sampel langsung dan pakai pengawas yang kuat",
+              "description": ""
+            },
+            {
+              "label": "Percaya angka saja",
+              "description": ""
+            },
+            {
+              "label": "Tambah transformasi terus",
+              "description": ""
+            },
+            {
+              "label": "Hapus validasi",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Mata manusia.",
+          "explanation": "Pengawas yang lemah bisa salah menilai, dan manusia dapat memeriksa seratus sampel dengan cepat."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Mengevaluasi model pada data sintetis. Lebih baik: Evaluasi pada data nyata yang terpisah.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Mengevaluasi model pada data sintetis.",
+          "fix": "Evaluasi pada data nyata yang terpisah."
+        },
+        {
+          "mistake": "Memakai augmentasi saat uji pada model yang tidak dilatih untuk tahan.",
+          "fix": "Latih dengan transformasi yang sama atau tidak memakai augmentasi saat uji."
+        },
+        {
+          "mistake": "Menganggap pengawas yang lemah sebagai bukti label berubah.",
+          "fix": "Lihat sampel langsung dan pakai pengawas yang lebih kuat."
+        }
+      ],
+      "summary": [
+        "Data sintetis memasukkan asumsi, bukan informasi baru.",
+        "Augmentasi kelas langka harus sesuai variasi nyata.",
+        "Augmentasi saat uji butuh model yang dilatih tahan terhadap transformasinya.",
+        "Periksa label dengan pengawas yang kuat dan lihat sampel langsung."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Data sintetis, augmentasi kelas langka, augmentasi saat uji, dan pemeriksaan label"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat dua kelas Gauss sepuluh dimensi dengan kovarians yang sama dan hanya empat puluh butir nyata. Untuk tiap kelas, rata rata dan kovarians dipelajari dari data nyata, lalu seribu butir sintetis diambil per kelas. Regresi logistik dilatih pada data nyata, nyata ditambah sintetis, sintetis saja, dan dua ribu data nyata sebagai batas atas, rata rata dua puluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"dua kelas Gauss sepuluh dimensi dengan kovarians sama, empat puluh butir nyata, generator Gauss per kelas dari data nyata, rata rata dua puluh ulangan\")\nprint(\"pelatihan | akurasi uji\")\nhasil = {}\nfor s in range(20):\n    r = np.random.default_rng(s)\n    d = 10\n    mu = r.normal(0, 0.45, d)\n    A = r.normal(0, 1, (d, d)) * 0.5 + np.eye(d)\n    def buat(n):\n        y = r.integers(0, 2, n)\n        X = r.normal(0, 1, (n, d)) @ A.T + np.where(y[:, None] == 1, mu, -mu)\n        return X, y\n    X, y = buat(40)\n    Xt, yt = buat(20000)\n    S = []\n    ys = []\n    for c in (0, 1):\n        Xc = X[y == c]\n        m_ = Xc.mean(0)\n        cov = np.cov(Xc.T) + 1e-3 * np.eye(d)\n        S.append(r.multivariate_normal(m_, cov, 1000))\n        ys.append(np.full(1000, c))\n    Xs, ys = np.vstack(S), np.concatenate(ys)\n    Xb, yb = buat(2000)\n    for n, (a, b) in {\"nyata empat puluh\": (X, y), \"nyata ditambah sintetis dua ribu\": (np.vstack([X, Xs]), np.concatenate([y, ys])), \"hanya sintetis dua ribu\": (Xs, ys), \"nyata dua ribu (batas atas)\": (Xb, yb)}.items():\n        m = LogisticRegression(max_iter=2000).fit(a, b)\n        hasil.setdefault(n, []).append(m.score(Xt, yt))\nfor n, v in hasil.items():\n    print(n, round(float(np.mean(v)), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode menjadikan angka sembilan sebagai kelas positif langka dengan dua puluh positif dan lima ratus negatif untuk pelatihan. Tiap positif diberi sepuluh salinan tambahan, berupa duplikat persis atau geseran satu piksel, lalu presisi, recall, dan F1 dihitung pada sisa data, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import f1_score, precision_score, recall_score\nprint(\"digit sembilan sebagai kelas positif langka: dua puluh positif dan lima ratus negatif latih, sepuluh salinan tambahan untuk positif, rata rata sepuluh ulangan\")\nprint(\"strategi | presisi | recall | F1\")\nhasil = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    pos = r.permutation(np.flatnonzero(Y == 9))\n    neg = r.permutation(np.flatnonzero(Y != 9))\n    tr = np.concatenate([pos[:20], neg[:500]])\n    te = np.concatenate([pos[20:], neg[500:]])\n    yt = (Y[te] == 9).astype(int)\n    Xt = IM[te].reshape(len(te), -1)\n    base = [IM[i] for i in tr]\n    yb = [int(Y[i] == 9) for i in tr]\n    for nama in [\"tanpa augmentasi\", \"duplikat positif\", \"geser positif\"]:\n        X, yy = list(base), list(yb)\n        if nama != \"tanpa augmentasi\":\n            for i in pos[:20]:\n                for _ in range(10):\n                    X.append(IM[i] if nama == \"duplikat positif\" else geser_acak(r, IM[i]))\n                    yy.append(1)\n        m = LogisticRegression(max_iter=3000).fit(np.array(X).reshape(len(X), -1), np.array(yy))\n        p = m.predict(Xt)\n        hasil.setdefault(nama, []).append((precision_score(yt, p, zero_division=0), recall_score(yt, p), f1_score(yt, p)))\nfor k, v in hasil.items():\n    print(k, *[round(float(x), 3) for x in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik pada seratus gambar angka, dengan dan tanpa lima salinan geser per gambar. Pada saat uji, peluang dirata ratakan atas sembilan versi gambar yang digeser nol atau satu piksel ke tiap arah dan dibandingkan dengan prediksi biasa."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"seratus gambar latih, rata rata peluang atas sembilan versi geser pada saat uji, rata rata sepuluh ulangan\")\nprint(\"model | uji biasa | uji dengan augmentasi saat uji\")\nhasil = {}\ndd = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)]\nfor s in range(10):\n    r = np.random.default_rng(s)\n    idx = r.permutation(len(Y))\n    tr, te = idx[:100], idx[100:]\n    X0 = [IM[i] for i in tr]\n    y0 = [Y[i] for i in tr]\n    X1, y1 = list(X0), list(y0)\n    for i in tr:\n        for _ in range(5):\n            X1.append(geser_acak(r, IM[i]))\n            y1.append(Y[i])\n    for nama, (X, yy) in {\"tanpa augmentasi latih\": (X0, y0), \"dengan augmentasi latih\": (X1, y1)}.items():\n        m = LogisticRegression(max_iter=3000).fit(np.array(X).reshape(len(X), -1), np.array(yy))\n        Xt = IM[te]\n        yt = Y[te]\n        p0 = m.predict_proba(Xt.reshape(len(Xt), -1))\n        pa = np.mean([m.predict_proba(np.array([geser(im, dx, dy) for im in Xt]).reshape(len(Xt), -1)) for dx, dy in dd], axis=0)\n        hasil.setdefault(nama, []).append((float((m.classes_[p0.argmax(1)] == yt).mean()), float((m.classes_[pa.argmax(1)] == yt).mean())))\nfor k, v in hasil.items():\n    print(k, *[round(float(x), 3) for x in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik dari seribu gambar sebagai pengawas, lalu mengukur peluang pengawas masih benar setelah geseran satu sampai tiga piksel, putaran sepuluh sampai seratus delapan puluh derajat, noise, dan balikan, hanya pada gambar yang semula dikenalinya."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import load_digits\nd = load_digits()\nIM = d.images / 16.0\nY = d.target\ndef geser(img, dx, dy):\n    out = np.zeros_like(img)\n    h, w = img.shape\n    ys = slice(max(dy, 0), h + min(dy, 0))\n    xs = slice(max(dx, 0), w + min(dx, 0))\n    yt = slice(max(-dy, 0), h + min(-dy, 0))\n    xt = slice(max(-dx, 0), w + min(-dx, 0))\n    out[ys, xs] = img[yt, xt]\n    return out\ndef geser_acak(r, img, m=1):\n    while True:\n        dx, dy = int(r.integers(-m, m + 1)), int(r.integers(-m, m + 1))\n        if dx or dy:\n            return geser(img, dx, dy)\ndef rata(f):\n    return f\n\nfrom scipy.ndimage import rotate\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(64)\nidx = r.permutation(len(Y))\ntr, te = idx[:1000], idx[1000:]\nm = LogisticRegression(max_iter=3000).fit(IM[tr].reshape(len(tr), -1), Y[tr])\nXt, yt = IM[te], Y[te]\np0 = m.predict(Xt.reshape(len(Xt), -1))\nok = p0 == yt\nprint(\"pengawas: regresi logistik dari seribu gambar, akurasi pada gambar asli\", round(float(ok.mean()), 3))\nprint(\"tingkat label bertahan = peluang pengawas masih benar setelah transformasi, pada gambar yang semula benar\")\nprint(\"transformasi | tingkat label bertahan\")\ndef ukur(f):\n    v = np.array([f(im) for im in Xt])\n    p = m.predict(v.reshape(len(v), -1))\n    return float((p[ok] == yt[ok]).mean())\nfor k in [1, 2, 3]:\n    print(\"geser\", k, \"piksel\", round(ukur(lambda im: geser_acak(r, im, k)), 3))\nfor a in [10, 30, 60, 90, 180]:\n    print(\"putar\", a, \"derajat\", round(ukur(lambda im: rotate(im, float(a), reshape=False, order=1)), 3))\nfor sg in [0.1, 0.3, 0.6]:\n    print(\"noise\", sg, round(ukur(lambda im: np.clip(im + r.normal(0, sg, im.shape), 0, 1)), 3))\nprint(\"balik horizontal\", round(ukur(lambda im: im[:, ::-1]), 3))\nprint(\"balik vertikal\", round(ukur(lambda im: im[::-1, :]), 3))"
+          }
+        ]
+      }
+    }
+  ],
+  "video": {
+    "needed": false,
+    "kind": "none",
+    "reason": "Isi modul berupa konsep dan kode yang cukup jelas dalam teks.",
+    "brief": []
+  },
+  "references": [
+    {
+      "book": "Designing Machine Learning Systems (Chip Huyen)",
+      "chapters": "bab 3"
+    }
+  ]
+}

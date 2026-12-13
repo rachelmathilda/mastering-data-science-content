@@ -1,0 +1,1687 @@
+{
+  "schema_version": 2,
+  "course_id": "H3",
+  "module_no": 3,
+  "title": "Label lemah dan semi-supervised",
+  "estimated_minutes": 105,
+  "learning_outcomes": [
+    "Membangun dan menilai fungsi pelabelan untuk pengawasan lemah",
+    "Menggunakan pseudo label dan penyebaran label dengan memeriksa asumsinya",
+    "Menghemat label dengan transfer learning dan memantau fungsi pelabelan"
+  ],
+  "lesson_count": 3,
+  "exercise_count": 12,
+  "practice_preview": {
+    "lesson_id": "H3-03-1",
+    "exercise_id": "H3-03-1-ex4",
+    "level_label": "Tantangan",
+    "code_preview": "def akurasi_lf(pred, emas):\n    ..."
+  },
+  "lessons": [
+    {
+      "lesson_id": "H3-03-1",
+      "title": "Pengawasan lemah: fungsi pelabelan, cakupan, konflik, dan bobot",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menghitung cakupan dan konflik dari beberapa fungsi pelabelan",
+        "Menaksir akurasi fungsi pelabelan tanpa label emas",
+        "Menunjukkan bahaya fungsi yang saling menyalin",
+        "Membandingkan model yang dilatih pada label lemah dengan label emas"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Label murah dari aturan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Label murah dari aturan\n\nPengawasan lemah memberi label lewat aturan yang ditulis manusia, bukan lewat penilai per butir. Aturan itu disebut fungsi pelabelan: kata kunci, pola teks, hasil model lain, atau basis data eksternal. Tiap fungsi memberi label pada sebagian butir dan menolak menjawab pada butir lain. Hasilnya banyak label dengan cepat, tetapi tiap fungsi bisa salah dan bisa saling bertentangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Tiga ukuran dasar\n\nTiap fungsi dinilai dengan tiga hal. Cakupan adalah proporsi butir yang dijawab. Akurasi adalah proporsi jawaban benar pada butir yang dijawab. Konflik adalah proporsi butir yang mendapat jawaban berbeda dari dua fungsi atau lebih. Fungsi dengan cakupan tinggi tetapi akurasi rendah bisa merusak, sedangkan fungsi dengan akurasi tinggi tetapi cakupan kecil hanya membantu sedikit butir."
+            },
+            {
+              "type": "code_example",
+              "filename": "fungsi_pelabelan.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\ndef buat_lf(r, y, cov, acc):\n    n = len(y)\n    ada = r.random(n) < cov\n    benar = r.random(n) < acc\n    out = np.where(benar, y, 1 - y).astype(float)\n    out[~ada] = np.nan\n    return out\n\nr = np.random.default_rng(31)\nn = 30000\ny = (r.random(n) < 0.5).astype(int)\nspec = [(0.6, 0.85), (0.4, 0.75), (0.5, 0.65), (0.3, 0.9), (0.7, 0.6), (0.45, 0.8)]\nL = np.array([buat_lf(r, y, c, a) for c, a in spec]).T\nprint(\"tiga puluh ribu butir, enam fungsi pelabelan independen, kelas seimbang\")\nprint(\"fungsi | cakupan | akurasi sebenarnya pada butir tercakup | akurasi ditaksir tanpa label emas\")\ns = np.where(np.isnan(L), 0.0, 2 * L - 1)\ndef e(i, j):\n    m = ~np.isnan(L[:, i]) & ~np.isnan(L[:, j])\n    return float((s[m, i] * s[m, j]).mean())\nest = []\nfor i in range(6):\n    vals = []\n    for j in range(6):\n        for k in range(j + 1, 6):\n            if i in (j, k):\n                continue\n            vals.append(math.sqrt(e(i, j) * e(i, k) / e(j, k)))\n    est.append((1 + float(np.mean(vals))) / 2)\nfor i, (c, a) in enumerate(spec):\n    m = ~np.isnan(L[:, i])\n    print(i + 1, round(float(m.mean()), 3), round(float((L[m, i] == y[m]).mean()), 3), round(est[i], 3))\ntercakup = (~np.isnan(L)).any(axis=1)\nprint(\"cakupan gabungan\", round(float(tercakup.mean()), 3))\nkonf = np.array([len(set(row[~np.isnan(row)])) > 1 for row in L])\nprint(\"butir dengan suara bertentangan\", round(float(konf.mean()), 3))\nmv = np.where(s.sum(axis=1) > 0, 1, np.where(s.sum(axis=1) < 0, 0, -1))\nok = tercakup & (mv >= 0)\nprint(\"suara mayoritas: butir berlabel\", round(float(ok.mean()), 3), \"akurasi\", round(float((mv[ok] == y[ok]).mean()), 3))\nw = np.array([math.log(a / (1 - a)) for a in est])\nsc = np.where(np.isnan(L), 0.0, (2 * L - 1) * w).sum(axis=1)\nokw = tercakup & (sc != 0)\npw = (sc > 0).astype(int)\nprint(\"suara berbobot taksiran: butir berlabel\", round(float(okw.mean()), 3), \"akurasi\", round(float((pw[okw] == y[okw]).mean()), 3))\nsama = ok & okw\nprint(\"pada butir yang sama dengan suara mayoritas: mayoritas\", round(float((mv[sama] == y[sama]).mean()), 3), \"berbobot\", round(float((pw[sama] == y[sama]).mean()), 3))",
+              "expected_output_note": "tiga puluh ribu butir, enam fungsi pelabelan independen, kelas seimbang\nfungsi | cakupan | akurasi sebenarnya pada butir tercakup | akurasi ditaksir tanpa label emas\n1 0.605 0.851 0.854\n2 0.402 0.752 0.749\n3 0.5 0.654 0.651\n4 0.3 0.896 0.876\n5 0.7 0.598 0.604\n6 0.45 0.8 0.805\ncakupan gabungan 0.986\nbutir dengan suara bertentangan 0.519\nsuara mayoritas: butir berlabel 0.838 akurasi 0.862\nsuara berbobot taksiran: butir berlabel 0.986 akurasi 0.849\npada butir yang sama dengan suara mayoritas: mayoritas 0.862 berbobot 0.872",
+              "explanation": "Kode membuat tiga puluh ribu butir dengan kelas seimbang dan enam fungsi pelabelan independen dengan cakupan dan akurasi berbeda. Akurasi tiap fungsi ditaksir tanpa label emas dari kecocokan antar tiga fungsi, lalu suara mayoritas dibandingkan dengan suara berbobot log odds."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca cakupan dan konflik\n\nCakupan tiap fungsi sekitar nol koma enam, nol koma empat, nol koma lima, nol koma tiga, nol koma tujuh, dan nol koma empat lima. Gabungan keenamnya menjangkau sekitar nol koma sembilan delapan enam butir, tetapi sekitar nol koma lima satu sembilan butir menerima jawaban yang bertentangan. Konflik sebesar itu normal, dan karena itu kita memerlukan cara menggabungkan suara."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menaksir akurasi tanpa label emas\n\nBila fungsi independen dan kelasnya seimbang, kecocokan dua fungsi bergantung pada akurasi keduanya. Dari tiga fungsi, kita dapat memecahkan akurasi masing masing. Pada contoh, akurasi sebenarnya sekitar nol koma delapan lima satu, nol koma tujuh lima dua, nol koma enam lima empat, nol koma delapan sembilan enam, nol koma lima sembilan delapan, dan nol koma delapan, sedangkan taksirannya sekitar nol koma delapan lima empat, nol koma tujuh empat sembilan, nol koma enam lima satu, nol koma delapan tujuh enam, nol koma enam nol empat, dan nol koma delapan nol lima."
+            },
+            {
+              "type": "text",
+              "markdown": "## Syarat taksiran\n\nTaksiran ini hanya dapat dipercaya bila fungsi benar benar independen. Dua fungsi yang membaca kata kunci yang sama akan tampak saling setuju, dan taksiran akan melambungkan akurasinya. Pada contoh syarat itu terpenuhi karena datanya simulasi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mayoritas atau berbobot\n\nSuara mayoritas biasa mengabaikan butir yang seri, sehingga hanya sekitar nol koma delapan tiga delapan butir berlabel dengan akurasi sekitar nol koma delapan enam dua. Suara berbobot menggunakan bobot log odds dari akurasi taksiran dan memberi label pada sekitar nol koma sembilan delapan enam butir dengan akurasi sekitar nol koma delapan empat sembilan. Angka itu tidak sebanding karena butirnya berbeda, jadi bandingkan pada butir yang sama: mayoritas sekitar nol koma delapan enam dua dan berbobot sekitar nol koma delapan tujuh dua."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang dimaksud cakupan sebuah fungsi pelabelan?",
+            "options": [
+              "Proporsi butir yang dijawab",
+              "Proporsi jawaban benar"
+            ],
+            "answer_index": 0,
+            "explanation": "Fungsi dapat abstain, dan cakupan menghitung butir yang tidak diabstain.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Fungsi yang saling menyalin",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Fungsi yang saling menyalin\n\nBahaya terbesar adalah fungsi yang berkorelasi. Bila satu aturan lemah ditulis dalam beberapa variasi yang membaca sinyal sama, suara mayoritas menghitungnya berkali kali."
+            },
+            {
+              "type": "code_example",
+              "filename": "salinan_fungsi.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\ndef buat_lf(r, y, cov, acc):\n    n = len(y)\n    ada = r.random(n) < cov\n    benar = r.random(n) < acc\n    out = np.where(benar, y, 1 - y).astype(float)\n    out[~ada] = np.nan\n    return out\n\nr = np.random.default_rng(32)\nn = 30000\ny = (r.random(n) < 0.5).astype(int)\ndasar = [buat_lf(r, y, 0.8, 0.75) for _ in range(3)]\nlemah = buat_lf(r, y, 0.8, 0.6)\nprint(\"tiga fungsi independen berakurasi nol koma tujuh lima, ditambah salinan satu fungsi lemah (akurasi nol koma enam)\")\nprint(\"jumlah salinan fungsi lemah | akurasi suara mayoritas | akurasi bila salinan dihitung satu suara\")\ndef mayor(cols):\n    s = np.where(np.isnan(cols), 0.0, 2 * cols - 1).sum(axis=0)\n    ok = s != 0\n    return float(((s[ok] > 0).astype(int) == y[ok]).mean())\nfor k in [0, 1, 2, 3, 4, 6]:\n    semua = np.array(dasar + [lemah] * k)\n    dedup = np.array(dasar + ([lemah] if k else []))\n    print(k, round(mayor(semua), 3), round(mayor(dedup), 3))",
+              "expected_output_note": "tiga fungsi independen berakurasi nol koma tujuh lima, ditambah salinan satu fungsi lemah (akurasi nol koma enam)\njumlah salinan fungsi lemah | akurasi suara mayoritas | akurasi bila salinan dihitung satu suara\n0 0.845 0.845\n1 0.841 0.841\n2 0.76 0.841\n3 0.687 0.841\n4 0.639 0.841\n6 0.639 0.841",
+              "explanation": "Kode memakai tiga fungsi independen berakurasi nol koma tujuh lima, lalu menambahkan nol sampai enam salinan satu fungsi lemah berakurasi nol koma enam. Akurasi suara mayoritas dibandingkan dengan hasil bila salinan itu dihitung sebagai satu suara."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca salinan\n\nTanpa salinan akurasi sekitar nol koma delapan empat lima. Dengan satu fungsi lemah tambahan, sekitar nol koma delapan empat satu. Dengan dua salinan turun ke sekitar nol koma tujuh enam, dengan tiga ke sekitar nol koma enam delapan tujuh, dan dengan empat atau enam ke sekitar nol koma enam tiga sembilan. Bila salinan dihitung satu suara, akurasi tetap sekitar nol koma delapan empat satu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pelajaran dari salinan\n\nMenambah fungsi tidak selalu memperbaiki label. Tiap fungsi baru perlu dicek kecocokannya dengan fungsi lain. Dua fungsi yang hampir selalu cocok mungkin satu sinyal yang sama, dan sebaiknya digabung atau dibobot ulang."
+            },
+            {
+              "type": "code_example",
+              "filename": "label_lemah_model.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\ndef buat_lf(r, y, cov, acc):\n    n = len(y)\n    ada = r.random(n) < cov\n    benar = r.random(n) < acc\n    out = np.where(benar, y, 1 - y).astype(float)\n    out[~ada] = np.nan\n    return out\n\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(33)\nd = 40\nw0 = r.normal(0, 1, d)\ndef data(n):\n    X = r.normal(0, 1, (n, d))\n    p = 1 / (1 + np.exp(-(X @ w0) * 1.2))\n    y = (r.random(n) < p).astype(int)\n    return X, y\nXp, yp = data(20000)\nXt, yt = data(20000)\nspec = [(0.6, 0.85), (0.4, 0.75), (0.5, 0.65), (0.3, 0.9), (0.7, 0.6), (0.45, 0.8)]\nL = np.array([buat_lf(r, yp, c, a) for c, a in spec]).T\nw = np.array([math.log(a / (1 - a)) for c, a in spec])\nsc = np.where(np.isnan(L), 0.0, (2 * L - 1) * w).sum(axis=1)\nok = sc != 0\nyw = (sc > 0).astype(int)\nprint(\"dua puluh ribu butir tak berlabel, label lemah dari enam fungsi, model akhir regresi logistik pada empat puluh fitur\")\nprint(\"label lemah: butir berlabel\", round(float(ok.mean()), 3), \"akurasi label lemah terhadap label sebenarnya\", round(float((yw[ok] == yp[ok]).mean()), 3))\nprint(\"sumber pelatihan | akurasi pada data uji\")\nfor g in [100, 300, 1000, 5000]:\n    m = LogisticRegression(max_iter=500).fit(Xp[:g], yp[:g])\n    print(\"label emas\", g, round(float(m.score(Xt, yt)), 3))\nm = LogisticRegression(max_iter=500).fit(Xp[ok], yw[ok])\nprint(\"label lemah saja\", round(float(m.score(Xt, yt)), 3))\nm = LogisticRegression(max_iter=500).fit(Xp, yp)\nprint(\"semua label emas dua puluh ribu\", round(float(m.score(Xt, yt)), 3))",
+              "expected_output_note": "dua puluh ribu butir tak berlabel, label lemah dari enam fungsi, model akhir regresi logistik pada empat puluh fitur\nlabel lemah: butir berlabel 0.985 akurasi label lemah terhadap label sebenarnya 0.854\nsumber pelatihan | akurasi pada data uji\nlabel emas 100 0.804\nlabel emas 300 0.875\nlabel emas 1000 0.918\nlabel emas 5000 0.922\nlabel lemah saja 0.924\nsemua label emas dua puluh ribu 0.926",
+              "explanation": "Kode membuat dua puluh ribu butir tak berlabel dengan empat puluh fitur, memberi label lemah dengan enam fungsi berbobot, lalu melatih regresi logistik pada label lemah. Hasilnya dibandingkan dengan model yang dilatih pada sejumlah label emas."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca model akhir\n\nLabel lemah mencakup sekitar nol koma sembilan delapan lima butir dengan akurasi sekitar nol koma delapan lima empat terhadap label sebenarnya. Model yang dilatih padanya mencapai sekitar nol koma sembilan dua empat pada data uji. Model dari seratus label emas hanya sekitar nol koma delapan nol empat, tiga ratus sekitar nol koma delapan tujuh lima, seribu sekitar nol koma sembilan satu delapan, dan lima ribu sekitar nol koma sembilan dua dua. Semua label emas dua puluh ribu menghasilkan sekitar nol koma sembilan dua enam."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengapa model bisa melampaui labelnya\n\nModel akhir melihat fitur yang tidak dipakai fungsi pelabelan, dan noise label yang acak cenderung saling meniadakan bila datanya banyak. Karena itu model sering lebih baik daripada label lemah yang melatihnya. Syaratnya noise tidak sistematis, dan pada contoh ini noise itu acak."
+            },
+            {
+              "type": "code_example",
+              "filename": "evaluasi_lemah.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\ndef buat_lf(r, y, cov, acc):\n    n = len(y)\n    ada = r.random(n) < cov\n    benar = r.random(n) < acc\n    out = np.where(benar, y, 1 - y).astype(float)\n    out[~ada] = np.nan\n    return out\n\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(34)\nd = 10\nw0 = r.normal(0, 1, d)\ndef data(n):\n    X = r.normal(0, 1, (n, d))\n    p = 1 / (1 + np.exp(-(X @ w0) * 1.2))\n    return X, (r.random(n) < p).astype(int)\nXp, yp = data(20000)\nXt, yt = data(20000)\nspec = [(0.6, 0.85), (0.4, 0.75), (0.5, 0.65), (0.3, 0.9), (0.7, 0.6), (0.45, 0.8)]\ndef lemah(y):\n    L = np.array([buat_lf(r, y, c, a) for c, a in spec]).T\n    w = np.array([math.log(a / (1 - a)) for c, a in spec])\n    sc = np.where(np.isnan(L), 0.0, (2 * L - 1) * w).sum(axis=1)\n    return sc != 0, (sc > 0).astype(int)\nokp, ywp = lemah(yp)\nm = LogisticRegression(max_iter=500).fit(Xp[okp], ywp[okp])\npred = m.predict(Xt)\nokt, ywt = lemah(yt)\nprint(\"model dilatih pada label lemah, dievaluasi dengan tiga cara\")\nprint(\"akurasi terhadap label sebenarnya\", round(float((pred == yt).mean()), 3))\nprint(\"akurasi terhadap label lemah data uji\", round(float((pred[okt] == ywt[okt]).mean()), 3))\nprint(\"galat taksiran akurasi dari set emas kecil, rata rata mutlak dari dua ratus ulangan\")\nfor g in [50, 100, 300, 1000]:\n    gal = []\n    for _ in range(200):\n        i = r.choice(len(yt), g, replace=False)\n        gal.append(abs(float((pred[i] == yt[i]).mean()) - float((pred == yt).mean())))\n    print(g, round(float(np.mean(gal)), 4))",
+              "expected_output_note": "model dilatih pada label lemah, dievaluasi dengan tiga cara\nakurasi terhadap label sebenarnya 0.864\nakurasi terhadap label lemah data uji 0.755\ngalat taksiran akurasi dari set emas kecil, rata rata mutlak dari dua ratus ulangan\n50 0.0359\n100 0.0266\n300 0.0146\n1000 0.0084",
+              "explanation": "Kode mengevaluasi model berlabel lemah dengan tiga cara: terhadap label sebenarnya, terhadap label lemah data uji, dan lewat set emas kecil yang diambil acak dua ratus kali."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa menambah salinan fungsi lemah menurunkan akurasi mayoritas?",
+            "options": [
+              "Fungsi menjadi independen",
+              "Suara yang sama dihitung berkali kali"
+            ],
+            "answer_index": 1,
+            "explanation": "Akurasi turun dari sekitar nol koma delapan empat ke sekitar nol koma enam empat.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca evaluasi",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca evaluasi\n\nAkurasi sebenarnya sekitar nol koma delapan enam empat, tetapi terhadap label lemah data uji hanya sekitar nol koma tujuh lima lima. Mengevaluasi dengan label lemah menghasilkan angka yang menyesatkan karena noise labelnya ikut dihitung sebagai kesalahan model. Set emas kecil memberi taksiran yang jujur: galat rata rata sekitar nol koma nol tiga enam pada lima puluh label, nol koma nol dua tujuh pada seratus, nol koma nol satu lima pada tiga ratus, dan nol koma nol nol delapan pada seribu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Aturan praktis\n\nLatih pada label lemah yang banyak, tetapi evaluasi pada set emas kecil yang dilabeli ahli dan tidak pernah dipakai untuk menulis fungsi. Memakai set evaluasi untuk menulis atau menyetel fungsi membuat evaluasi bocor."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menulis fungsi yang baik\n\nFungsi yang baik sempit tetapi tepat. Aturan yang menjawab sedikit butir dengan akurasi tinggi lebih berguna daripada aturan yang menjawab semua butir sekadarnya. Tulis fungsi dari contoh nyata, ukur cakupan dan akurasinya pada sampel kecil beremas, lalu catat butir yang salah agar fungsi berikutnya menutup celahnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Peran abstain\n\nHak untuk tidak menjawab adalah inti pengawasan lemah. Fungsi yang dipaksa menjawab semua butir akan menebak pada butir sulit, dan tebakan itu menjadi noise. Dengan abstain, fungsi hanya bicara bila yakin, dan butir yang tidak dijawab siapa pun tetap tak berlabel dan dapat dikirim ke penilai manusia."
+            },
+            {
+              "type": "text",
+              "markdown": "## Butir yang tak tercakup\n\nPada contoh, sekitar satu setengah persen butir tidak dijawab fungsi mana pun. Pada data nyata angka itu sering jauh lebih besar. Butir yang tak tercakup bukan sampel acak: biasanya butir yang aneh atau sulit. Karena itu model yang hanya dilatih pada butir tercakup perlu diuji khusus pada butir yang tak tercakup."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua fungsi independen dan acak, noise bukan sistematis, kelas seimbang, dan hubungan fitur dengan kelas linear. Pada data nyata fungsi sering berkorelasi dan salah dengan pola yang sama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: menambah fungsi yang membaca sinyal sama; mengevaluasi dengan label lemah; menyetel fungsi menggunakan set evaluasi; dan menganggap cakupan tinggi berarti label bagus."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nNilai tiap fungsi dengan cakupan, akurasi, dan konflik. Taksir akurasi tanpa label emas hanya bila fungsi independen. Hindari fungsi salinan. Latih pada label lemah, evaluasi pada set emas kecil."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa risiko mengevaluasi model dengan label lemah?",
+            "options": [
+              "Noise label dihitung sebagai kesalahan model",
+              "Model menjadi lebih cepat"
+            ],
+            "answer_index": 0,
+            "explanation": "Akurasi terhadap label lemah sekitar nol koma tujuh lima lima sedangkan yang sebenarnya sekitar nol koma delapan enam empat.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H3-03-1-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `cakupan(suara)` yang menerima daftar butir, tiap butir berupa daftar jawaban fungsi dengan `None` bila abstain.",
+          "note": "Kembalikan proporsi butir yang dijawab oleh setidaknya satu fungsi, dibulatkan tiga desimal, dan `None` bila daftar kosong.",
+          "filename": "solution.py",
+          "starter_code": "def cakupan(suara):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "cakupan([[None, 1], [None], [0]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert cakupan([[None, 1], [None], [0]]) == 0.667"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "cakupan([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert cakupan([]) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "cakupan([[None]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert cakupan([[None]]) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "cakupan([[1]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert cakupan([[1]]) == 1.0"
+              }
+            ]
+          },
+          "hint": "Hitung butir yang memiliki setidaknya satu jawaban bukan None.",
+          "solution": "def cakupan(suara):\n    if not suara:\n        return None\n    return round(sum(1 for s in suara if any(v is not None for v in s)) / len(suara), 3)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-03-1-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `konflik(suara)` yang mengembalikan proporsi butir yang mendapat dua label berbeda atau lebih dari fungsi yang menjawab, dibulatkan tiga desimal, dan `None` bila daftar kosong.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def konflik(suara):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "konflik([[1, 0], [1, 1], [None, 1]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert konflik([[1, 0], [1, 1], [None, 1]]) == 0.333"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "konflik([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert konflik([]) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "konflik([[1, 0, None], [0, 1]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert konflik([[1, 0, None], [0, 1]]) == 1.0"
+              }
+            ]
+          },
+          "hint": "Pakai himpunan label yang bukan None.",
+          "solution": "def konflik(suara):\n    if not suara:\n        return None\n    n = sum(1 for s in suara if len({v for v in s if v is not None}) > 1)\n    return round(n / len(suara), 3)",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-03-1-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `suara_lf(suara)` yang mengembalikan satu label per butir menurut suara terbanyak dari jawaban bukan `None`.",
+          "note": "Bila tidak ada jawaban atau ada seri, kembalikan `None` untuk butir itu.",
+          "filename": "solution.py",
+          "starter_code": "def suara_lf(suara):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "suara_lf([[1, 1, 0], [None], [1, 0], [None, 0]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert suara_lf([[1, 1, 0], [None], [1, 0], [None, 0]]) == [1, None, None, 0]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "suara_lf([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert suara_lf([]) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "suara_lf([[2, 2, 1, 1, 3]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert suara_lf([[2, 2, 1, 1, 3]]) == [None]"
+              }
+            ]
+          },
+          "hint": "Hitung tiap label lalu periksa apakah puncaknya tunggal.",
+          "solution": "def suara_lf(suara):\n    hasil = []\n    for s in suara:\n        hit = {}\n        for v in s:\n            if v is not None:\n                hit[v] = hit.get(v, 0) + 1\n        if not hit:\n            hasil.append(None)\n            continue\n        puncak = max(hit.values())\n        pemenang = [k for k, c in hit.items() if c == puncak]\n        hasil.append(pemenang[0] if len(pemenang) == 1 else None)\n    return hasil",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-03-1-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `akurasi_lf(pred, emas)` yang mengembalikan akurasi hanya pada posisi tempat `pred` bukan `None`, dibulatkan tiga desimal, dan `None` bila tidak ada jawaban.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def akurasi_lf(pred, emas):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "akurasi_lf([1, None, 0], [1, 1, 1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_lf([1, None, 0], [1, 1, 1]) == 0.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "akurasi_lf([None], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_lf([None], [1]) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "akurasi_lf([1, 1], [1, 1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_lf([1, 1], [1, 1]) == 1.0"
+              }
+            ]
+          },
+          "hint": "Saring pasangan yang jawabannya bukan None.",
+          "solution": "def akurasi_lf(pred, emas):\n    pasang = [(p, g) for p, g in zip(pred, emas) if p is not None]\n    if not pasang:\n        return None\n    return round(sum(1 for p, g in pasang if p == g) / len(pasang), 3)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang dimaksud cakupan sebuah fungsi pelabelan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Proporsi butir yang dijawab",
+              "description": ""
+            },
+            {
+              "label": "Proporsi jawaban benar",
+              "description": ""
+            },
+            {
+              "label": "Jumlah kelas",
+              "description": ""
+            },
+            {
+              "label": "Jumlah fitur",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Abstain.",
+          "explanation": "Fungsi dapat abstain, dan cakupan menghitung butir yang tidak diabstain."
+        },
+        {
+          "q": "Mengapa menambah salinan fungsi lemah menurunkan akurasi mayoritas?",
+          "code": null,
+          "options": [
+            {
+              "label": "Suara yang sama dihitung berkali kali",
+              "description": ""
+            },
+            {
+              "label": "Fungsi menjadi independen",
+              "description": ""
+            },
+            {
+              "label": "Cakupan turun",
+              "description": ""
+            },
+            {
+              "label": "Label berubah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Hitung ganda.",
+          "explanation": "Akurasi turun dari sekitar nol koma delapan empat ke sekitar nol koma enam empat."
+        },
+        {
+          "q": "Apa risiko mengevaluasi model dengan label lemah?",
+          "code": null,
+          "options": [
+            {
+              "label": "Noise label dihitung sebagai kesalahan model",
+              "description": ""
+            },
+            {
+              "label": "Model menjadi lebih cepat",
+              "description": ""
+            },
+            {
+              "label": "Fitur hilang",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada risiko",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Dua angka.",
+          "explanation": "Akurasi terhadap label lemah sekitar nol koma tujuh lima lima sedangkan yang sebenarnya sekitar nol koma delapan enam empat."
+        },
+        {
+          "q": "Pada contoh, label lemah setara dengan berapa label emas?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar lima ribu atau lebih",
+              "description": ""
+            },
+            {
+              "label": "Sekitar seratus",
+              "description": ""
+            },
+            {
+              "label": "Sekitar tiga ratus",
+              "description": ""
+            },
+            {
+              "label": "Nol",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan akurasi.",
+          "explanation": "Model label lemah sekitar nol koma sembilan dua empat setara dengan lima ribu label emas, sekitar nol koma sembilan dua dua."
+        },
+        {
+          "q": "Kapan taksiran akurasi fungsi tanpa label emas dapat dipercaya?",
+          "code": null,
+          "options": [
+            {
+              "label": "Bila fungsi independen",
+              "description": ""
+            },
+            {
+              "label": "Bila cakupan tinggi",
+              "description": ""
+            },
+            {
+              "label": "Bila fungsi sedikit",
+              "description": ""
+            },
+            {
+              "label": "Selalu",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Independen.",
+          "explanation": "Taksiran memakai kecocokan antar fungsi, sehingga korelasi merusaknya."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menambah banyak fungsi yang membaca sinyal sama. Lebih baik: Periksa kecocokan antar fungsi dan gabungkan fungsi yang berlebihan.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menambah banyak fungsi yang membaca sinyal sama.",
+          "fix": "Periksa kecocokan antar fungsi dan gabungkan fungsi yang berlebihan."
+        },
+        {
+          "mistake": "Mengevaluasi model dengan label lemah.",
+          "fix": "Sisihkan set emas kecil yang dilabeli ahli."
+        },
+        {
+          "mistake": "Menyetel fungsi dengan set evaluasi.",
+          "fix": "Pisahkan set pengembangan fungsi dari set evaluasi."
+        }
+      ],
+      "summary": [
+        "Fungsi pelabelan dinilai dari cakupan, akurasi, dan konflik.",
+        "Akurasi fungsi dapat ditaksir tanpa label emas bila fungsinya independen.",
+        "Salinan fungsi menghitung suara yang sama berkali kali.",
+        "Latih pada label lemah tetapi evaluasi pada set emas kecil."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Pengawasan lemah: fungsi pelabelan, cakupan, konflik, dan bobot"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat tiga puluh ribu butir dengan kelas seimbang dan enam fungsi pelabelan independen dengan cakupan dan akurasi berbeda. Akurasi tiap fungsi ditaksir tanpa label emas dari kecocokan antar tiga fungsi, lalu suara mayoritas dibandingkan dengan suara berbobot log odds."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\ndef buat_lf(r, y, cov, acc):\n    n = len(y)\n    ada = r.random(n) < cov\n    benar = r.random(n) < acc\n    out = np.where(benar, y, 1 - y).astype(float)\n    out[~ada] = np.nan\n    return out\n\nr = np.random.default_rng(31)\nn = 30000\ny = (r.random(n) < 0.5).astype(int)\nspec = [(0.6, 0.85), (0.4, 0.75), (0.5, 0.65), (0.3, 0.9), (0.7, 0.6), (0.45, 0.8)]\nL = np.array([buat_lf(r, y, c, a) for c, a in spec]).T\nprint(\"tiga puluh ribu butir, enam fungsi pelabelan independen, kelas seimbang\")\nprint(\"fungsi | cakupan | akurasi sebenarnya pada butir tercakup | akurasi ditaksir tanpa label emas\")\ns = np.where(np.isnan(L), 0.0, 2 * L - 1)\ndef e(i, j):\n    m = ~np.isnan(L[:, i]) & ~np.isnan(L[:, j])\n    return float((s[m, i] * s[m, j]).mean())\nest = []\nfor i in range(6):\n    vals = []\n    for j in range(6):\n        for k in range(j + 1, 6):\n            if i in (j, k):\n                continue\n            vals.append(math.sqrt(e(i, j) * e(i, k) / e(j, k)))\n    est.append((1 + float(np.mean(vals))) / 2)\nfor i, (c, a) in enumerate(spec):\n    m = ~np.isnan(L[:, i])\n    print(i + 1, round(float(m.mean()), 3), round(float((L[m, i] == y[m]).mean()), 3), round(est[i], 3))\ntercakup = (~np.isnan(L)).any(axis=1)\nprint(\"cakupan gabungan\", round(float(tercakup.mean()), 3))\nkonf = np.array([len(set(row[~np.isnan(row)])) > 1 for row in L])\nprint(\"butir dengan suara bertentangan\", round(float(konf.mean()), 3))\nmv = np.where(s.sum(axis=1) > 0, 1, np.where(s.sum(axis=1) < 0, 0, -1))\nok = tercakup & (mv >= 0)\nprint(\"suara mayoritas: butir berlabel\", round(float(ok.mean()), 3), \"akurasi\", round(float((mv[ok] == y[ok]).mean()), 3))\nw = np.array([math.log(a / (1 - a)) for a in est])\nsc = np.where(np.isnan(L), 0.0, (2 * L - 1) * w).sum(axis=1)\nokw = tercakup & (sc != 0)\npw = (sc > 0).astype(int)\nprint(\"suara berbobot taksiran: butir berlabel\", round(float(okw.mean()), 3), \"akurasi\", round(float((pw[okw] == y[okw]).mean()), 3))\nsama = ok & okw\nprint(\"pada butir yang sama dengan suara mayoritas: mayoritas\", round(float((mv[sama] == y[sama]).mean()), 3), \"berbobot\", round(float((pw[sama] == y[sama]).mean()), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode memakai tiga fungsi independen berakurasi nol koma tujuh lima, lalu menambahkan nol sampai enam salinan satu fungsi lemah berakurasi nol koma enam. Akurasi suara mayoritas dibandingkan dengan hasil bila salinan itu dihitung sebagai satu suara."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\ndef buat_lf(r, y, cov, acc):\n    n = len(y)\n    ada = r.random(n) < cov\n    benar = r.random(n) < acc\n    out = np.where(benar, y, 1 - y).astype(float)\n    out[~ada] = np.nan\n    return out\n\nr = np.random.default_rng(32)\nn = 30000\ny = (r.random(n) < 0.5).astype(int)\ndasar = [buat_lf(r, y, 0.8, 0.75) for _ in range(3)]\nlemah = buat_lf(r, y, 0.8, 0.6)\nprint(\"tiga fungsi independen berakurasi nol koma tujuh lima, ditambah salinan satu fungsi lemah (akurasi nol koma enam)\")\nprint(\"jumlah salinan fungsi lemah | akurasi suara mayoritas | akurasi bila salinan dihitung satu suara\")\ndef mayor(cols):\n    s = np.where(np.isnan(cols), 0.0, 2 * cols - 1).sum(axis=0)\n    ok = s != 0\n    return float(((s[ok] > 0).astype(int) == y[ok]).mean())\nfor k in [0, 1, 2, 3, 4, 6]:\n    semua = np.array(dasar + [lemah] * k)\n    dedup = np.array(dasar + ([lemah] if k else []))\n    print(k, round(mayor(semua), 3), round(mayor(dedup), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat dua puluh ribu butir tak berlabel dengan empat puluh fitur, memberi label lemah dengan enam fungsi berbobot, lalu melatih regresi logistik pada label lemah. Hasilnya dibandingkan dengan model yang dilatih pada sejumlah label emas."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\ndef buat_lf(r, y, cov, acc):\n    n = len(y)\n    ada = r.random(n) < cov\n    benar = r.random(n) < acc\n    out = np.where(benar, y, 1 - y).astype(float)\n    out[~ada] = np.nan\n    return out\n\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(33)\nd = 40\nw0 = r.normal(0, 1, d)\ndef data(n):\n    X = r.normal(0, 1, (n, d))\n    p = 1 / (1 + np.exp(-(X @ w0) * 1.2))\n    y = (r.random(n) < p).astype(int)\n    return X, y\nXp, yp = data(20000)\nXt, yt = data(20000)\nspec = [(0.6, 0.85), (0.4, 0.75), (0.5, 0.65), (0.3, 0.9), (0.7, 0.6), (0.45, 0.8)]\nL = np.array([buat_lf(r, yp, c, a) for c, a in spec]).T\nw = np.array([math.log(a / (1 - a)) for c, a in spec])\nsc = np.where(np.isnan(L), 0.0, (2 * L - 1) * w).sum(axis=1)\nok = sc != 0\nyw = (sc > 0).astype(int)\nprint(\"dua puluh ribu butir tak berlabel, label lemah dari enam fungsi, model akhir regresi logistik pada empat puluh fitur\")\nprint(\"label lemah: butir berlabel\", round(float(ok.mean()), 3), \"akurasi label lemah terhadap label sebenarnya\", round(float((yw[ok] == yp[ok]).mean()), 3))\nprint(\"sumber pelatihan | akurasi pada data uji\")\nfor g in [100, 300, 1000, 5000]:\n    m = LogisticRegression(max_iter=500).fit(Xp[:g], yp[:g])\n    print(\"label emas\", g, round(float(m.score(Xt, yt)), 3))\nm = LogisticRegression(max_iter=500).fit(Xp[ok], yw[ok])\nprint(\"label lemah saja\", round(float(m.score(Xt, yt)), 3))\nm = LogisticRegression(max_iter=500).fit(Xp, yp)\nprint(\"semua label emas dua puluh ribu\", round(float(m.score(Xt, yt)), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode mengevaluasi model berlabel lemah dengan tiga cara: terhadap label sebenarnya, terhadap label lemah data uji, dan lewat set emas kecil yang diambil acak dua ratus kali."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\ndef buat_lf(r, y, cov, acc):\n    n = len(y)\n    ada = r.random(n) < cov\n    benar = r.random(n) < acc\n    out = np.where(benar, y, 1 - y).astype(float)\n    out[~ada] = np.nan\n    return out\n\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(34)\nd = 10\nw0 = r.normal(0, 1, d)\ndef data(n):\n    X = r.normal(0, 1, (n, d))\n    p = 1 / (1 + np.exp(-(X @ w0) * 1.2))\n    return X, (r.random(n) < p).astype(int)\nXp, yp = data(20000)\nXt, yt = data(20000)\nspec = [(0.6, 0.85), (0.4, 0.75), (0.5, 0.65), (0.3, 0.9), (0.7, 0.6), (0.45, 0.8)]\ndef lemah(y):\n    L = np.array([buat_lf(r, y, c, a) for c, a in spec]).T\n    w = np.array([math.log(a / (1 - a)) for c, a in spec])\n    sc = np.where(np.isnan(L), 0.0, (2 * L - 1) * w).sum(axis=1)\n    return sc != 0, (sc > 0).astype(int)\nokp, ywp = lemah(yp)\nm = LogisticRegression(max_iter=500).fit(Xp[okp], ywp[okp])\npred = m.predict(Xt)\nokt, ywt = lemah(yt)\nprint(\"model dilatih pada label lemah, dievaluasi dengan tiga cara\")\nprint(\"akurasi terhadap label sebenarnya\", round(float((pred == yt).mean()), 3))\nprint(\"akurasi terhadap label lemah data uji\", round(float((pred[okt] == ywt[okt]).mean()), 3))\nprint(\"galat taksiran akurasi dari set emas kecil, rata rata mutlak dari dua ratus ulangan\")\nfor g in [50, 100, 300, 1000]:\n    gal = []\n    for _ in range(200):\n        i = r.choice(len(yt), g, replace=False)\n        gal.append(abs(float((pred[i] == yt[i]).mean()) - float((pred == yt).mean())))\n    print(g, round(float(np.mean(gal)), 4))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H3-03-2",
+      "title": "Semi-supervised: pseudo label, penyebaran label, dan keyakinan model",
+      "estimated_minutes": 35,
+      "read_minutes": 8,
+      "objectives": [
+        "Menjalankan self-training dan mengukur akurasi pseudo label per ambang",
+        "Membandingkan penyebaran label dengan model terawasi pada data melengkung",
+        "Menunjukkan bahwa asumsi gugus bisa gagal",
+        "Memeriksa bahwa keyakinan model tidak sama dengan akurasi"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Memanfaatkan butir tak berlabel",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Memanfaatkan butir tak berlabel\n\nPada banyak masalah butir tak berlabel jauh lebih banyak daripada yang berlabel. Pendekatan semi-supervised mencoba memakai butir itu. Dua ide umum: self-training, yaitu model memberi label pada butir yang diyakininya lalu belajar dari label itu, dan penyebaran label, yaitu label merambat dari butir berlabel ke tetangganya lewat graf kemiripan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Self-training\n\nLangkahnya sederhana. Latih model pada label emas, prediksi butir tak berlabel, ambil prediksi yang keyakinannya melewati ambang sebagai pseudo label, tambahkan ke data latih, lalu latih ulang. Ambang tinggi menghasilkan pseudo label yang akurat tetapi sedikit, ambang rendah menghasilkan banyak tetapi lebih salah."
+            },
+            {
+              "type": "code_example",
+              "filename": "self_training.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\ndef jalan(seed, ambang, putaran):\n    r = np.random.default_rng(seed)\n    d = 10\n    w0 = np.random.default_rng(99).normal(0, 1, d)\n    mu = w0 / np.linalg.norm(w0) * 1.6\n    def mk(n):\n        y = (r.random(n) < 0.5).astype(int)\n        X = r.normal(0, 1, (n, d)) + (2 * y[:, None] - 1) * mu / 2\n        return X, y\n    Xl, yl = mk(24)\n    Xu, yu = mk(5000)\n    Xt, yt = mk(20000)\n    X, y = Xl.copy(), yl.copy()\n    pool = np.arange(len(Xu))\n    hist = []\n    for _ in range(putaran):\n        m = LogisticRegression(max_iter=500).fit(X, y)\n        if len(pool) == 0:\n            break\n        p = m.predict_proba(Xu[pool])[:, 1]\n        yakin = np.maximum(p, 1 - p) >= ambang\n        pilih = pool[yakin]\n        pl = (p[yakin] >= 0.5).astype(int)\n        hist.append((len(pilih), float((pl == yu[pilih]).mean()) if len(pilih) else float(\"nan\")))\n        X = np.vstack([X, Xu[pilih]])\n        y = np.concatenate([y, pl])\n        pool = pool[~yakin]\n    m = LogisticRegression(max_iter=500).fit(X, y)\n    return float(m.score(Xt, yt)), hist\nprint(\"dua puluh empat label emas, lima ribu butir tanpa label, dua gumpalan dalam sepuluh dimensi, regresi logistik, rata rata delapan ulangan\")\nres = {}\nfor amb in [0.6, 0.8, 0.9, 0.99]:\n    a1 = [jalan(s, amb, 1) for s in range(8)]\n    a5 = [jalan(s, amb, 5) for s in range(8)]\n    res[amb] = (a1, a5)\nb = [jalan(s, 2.0, 1)[0] for s in range(8)]\nprint(\"hanya label emas\", round(float(np.mean(b)), 3))\nprint(\"ambang | akurasi satu putaran | akurasi lima putaran | butir ditambahkan putaran pertama | akurasi pseudo label putaran pertama\")\nfor amb, (a1, a5) in res.items():\n    h = [x[1][0] for x in a1]\n    print(amb, round(float(np.mean([x[0] for x in a1])), 3), round(float(np.mean([x[0] for x in a5])), 3), round(float(np.mean([x[0] for x in h])), 1), round(float(np.nanmean([x[1] for x in h])), 3))",
+              "expected_output_note": "dua puluh empat label emas, lima ribu butir tanpa label, dua gumpalan dalam sepuluh dimensi, regresi logistik, rata rata delapan ulangan\nhanya label emas 0.704\nambang | akurasi satu putaran | akurasi lima putaran | butir ditambahkan putaran pertama | akurasi pseudo label putaran pertama\n0.6 0.705 0.705 4233.0 0.736\n0.8 0.706 0.708 2581.0 0.81\n0.9 0.706 0.709 1579.4 0.855\n0.99 0.704 0.702 210.9 0.934",
+              "explanation": "Kode membuat dua gumpalan dalam sepuluh dimensi dengan dua puluh empat label emas dan lima ribu butir tak berlabel. Untuk empat ambang, kode menjalankan self-training satu putaran dan lima putaran dengan regresi logistik, lalu mencatat akurasi uji, jumlah butir yang ditambahkan, dan akurasi pseudo label putaran pertama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca self-training\n\nModel dari label emas saja mencapai sekitar nol koma tujuh nol empat. Dengan ambang nol koma enam, sekitar empat ribu dua ratus butir ditambahkan dengan akurasi pseudo label sekitar nol koma tujuh tiga enam. Dengan ambang nol koma sembilan, sekitar seribu lima ratus delapan puluh butir dengan akurasi sekitar nol koma delapan lima lima. Dengan ambang nol koma sembilan sembilan, hanya sekitar dua ratus sebelas butir dengan akurasi sekitar nol koma sembilan tiga empat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Hasil yang tidak menggembirakan\n\nMeski pseudo label cukup akurat, akurasi uji hampir tidak bergerak: sekitar nol koma tujuh nol dua sampai nol koma tujuh nol sembilan pada semua ambang, dan lima putaran tidak mengubahnya. Alasannya, model hanya diberi label yang sudah sesuai dengan batas keputusannya sendiri, sehingga ia tidak belajar hal baru. Self-training paling berguna bila model dan data memiliki sudut pandang berbeda, dan pada contoh ini tidak."
+            },
+            {
+              "type": "text",
+              "markdown": "## Keyakinan bukan akurasi\n\nSelf-training bergantung pada keyakinan model, padahal keyakinan model kecil sering terlalu percaya diri."
+            },
+            {
+              "type": "code_example",
+              "filename": "keyakinan_model.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(44)\nd = 20\nw0 = r.normal(0, 1, d)\ndef mk(n, t=1.5):\n    X = r.normal(0, 1, (n, d))\n    p = 1 / (1 + np.exp(-(X @ w0) * t / 2))\n    return X, (r.random(n) < p).astype(int)\nXl, yl = mk(60)\nXt, yt = mk(30000)\nm = LogisticRegression(max_iter=1000, C=100).fit(Xl, yl)\np = m.predict_proba(Xt)[:, 1]\nconf = np.maximum(p, 1 - p)\nbenar = ((p >= 0.5).astype(int) == yt)\nprint(\"enam puluh label, dua puluh fitur, regresi logistik hampir tanpa regularisasi, tiga puluh ribu butir uji\")\nprint(\"rentang keyakinan | porsi butir | akurasi sebenarnya\")\nfor lo, hi in [(0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 0.9), (0.9, 0.99), (0.99, 1.01)]:\n    mk_ = (conf >= lo) & (conf < hi)\n    print(lo, hi, round(float(mk_.mean()), 3), round(float(benar[mk_].mean()), 3) if mk_.any() else None)\nprint(\"akurasi keseluruhan\", round(float(benar.mean()), 3), \"keyakinan rata rata\", round(float(conf.mean()), 3))",
+              "expected_output_note": "enam puluh label, dua puluh fitur, regresi logistik hampir tanpa regularisasi, tiga puluh ribu butir uji\nrentang keyakinan | porsi butir | akurasi sebenarnya\n0.5 0.6 0.036 0.486\n0.6 0.7 0.043 0.525\n0.7 0.8 0.05 0.546\n0.8 0.9 0.073 0.543\n0.9 0.99 0.209 0.623\n0.99 1.01 0.589 0.791\nakurasi keseluruhan 0.703 keyakinan rata rata 0.937",
+              "explanation": "Kode melatih regresi logistik hampir tanpa regularisasi dari enam puluh label pada dua puluh fitur, lalu mengelompokkan tiga puluh ribu butir uji menurut keyakinan prediksi dan mengukur akurasi sebenarnya tiap kelompok."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca keyakinan\n\nSekitar lima puluh sembilan persen butir memiliki keyakinan di atas nol koma sembilan sembilan, tetapi akurasi sebenarnya pada kelompok itu hanya sekitar nol koma tujuh sembilan satu. Pada kelompok nol koma sembilan sampai nol koma sembilan sembilan, sekitar dua puluh satu persen butir, akurasinya sekitar nol koma enam dua tiga. Akurasi keseluruhan sekitar nol koma tujuh nol tiga, sedangkan keyakinan rata rata sekitar nol koma sembilan tiga tujuh."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang terjadi pada akurasi uji saat self-training pada contoh gumpalan?",
+            "options": [
+              "Hampir tidak berubah",
+              "Naik tajam"
+            ],
+            "answer_index": 0,
+            "explanation": "Akurasi tetap sekitar nol koma tujuh nol dua sampai nol koma tujuh nol sembilan.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Akibat bagi pseudo label",
+          "read_minutes": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Akibat bagi pseudo label\n\nBila ambang nol koma sembilan sembilan dianggap menjamin pseudo label akurat, kita keliru: pada contoh ini sekitar dua puluh satu persen prediksi dari kelompok paling yakin salah. Pseudo label salah ikut dilatih dan model makin yakin pada kesalahannya. Karena itu, ambang harus dipilih dengan mengukur akurasi pseudo label pada set emas kecil, bukan dari keyakinan model."
+            },
+            {
+              "type": "text",
+              "markdown": "## Penyebaran label\n\nPendekatan lain membangun graf kemiripan antar butir dan menyebarkan label dari butir berlabel ke tetangganya. Ia bergantung pada asumsi gugus: butir yang berdekatan cenderung berlabel sama dan batas kelas melewati daerah yang jarang."
+            },
+            {
+              "type": "code_example",
+              "filename": "bulan_sabit.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import make_moons\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.neighbors import KNeighborsClassifier\nfrom sklearn.semi_supervised import LabelSpreading\nprint(\"dua bulan sabit, tiga ribu titik, rata rata dua puluh ulangan, akurasi pada seluruh titik\")\nprint(\"label | regresi logistik | tetangga terdekat | penyebaran label\")\nfor nl in [4, 10, 20, 50]:\n    a = []\n    for s in range(20):\n        r = np.random.default_rng(s)\n        X, y = make_moons(3000, noise=0.1, random_state=s)\n        idx = np.concatenate([r.choice(np.flatnonzero(y == c), nl // 2, replace=False) for c in (0, 1)])\n        yl = np.full(len(y), -1)\n        yl[idx] = y[idx]\n        lr = LogisticRegression().fit(X[idx], y[idx]).score(X, y)\n        kn = KNeighborsClassifier(1).fit(X[idx], y[idx]).score(X, y)\n        ls = LabelSpreading(kernel=\"knn\", n_neighbors=10).fit(X, yl)\n        a.append((lr, kn, float((ls.transduction_ == y).mean())))\n    print(nl, *[round(float(v), 3) for v in np.mean(a, axis=0)])",
+              "expected_output_note": "dua bulan sabit, tiga ribu titik, rata rata dua puluh ulangan, akurasi pada seluruh titik\nlabel | regresi logistik | tetangga terdekat | penyebaran label\n4 0.752 0.758 0.574\n10 0.829 0.941 0.661\n20 0.841 0.981 0.834\n50 0.858 0.995 0.956",
+              "explanation": "Kode memakai dua bulan sabit dengan tiga ribu titik dan empat sampai lima puluh label. Regresi logistik, tetangga terdekat, dan penyebaran label dibandingkan pada seluruh titik, rata rata dua puluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca bulan sabit\n\nDengan empat label, regresi logistik sekitar nol koma tujuh lima dua, tetangga terdekat sekitar nol koma tujuh lima delapan, dan penyebaran label hanya sekitar nol koma lima tujuh empat. Dengan sepuluh label, nol koma delapan dua sembilan, nol koma sembilan empat satu, dan nol koma enam enam satu. Dengan dua puluh label, nol koma delapan empat satu, nol koma sembilan delapan satu, dan nol koma delapan tiga empat. Dengan lima puluh label, nol koma delapan lima delapan, nol koma sembilan sembilan lima, dan nol koma sembilan lima enam."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesimpulan jujur\n\nPada contoh ini penyebaran label hanya mengalahkan regresi logistik pada lima puluh label, dan tetangga terdekat terawasi menang di semua anggaran. Regresi logistik gagal karena batasnya garis lurus, bukan karena kurang label. Pelajarannya: coba baseline terawasi yang fleksibel sebelum menyimpulkan bahwa butir tak berlabel diperlukan."
+            },
+            {
+              "type": "code_example",
+              "filename": "gumpalan_tumpang.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import make_blobs\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.semi_supervised import LabelSpreading\nprint(\"dua gumpalan tiga ribu titik, jarak pusat diubah, dua puluh label, rata rata dua puluh ulangan\")\nprint(\"jarak pusat | regresi logistik | penyebaran label\")\nfor sep in [1.0, 2.0, 4.0]:\n    a = []\n    for s in range(20):\n        r = np.random.default_rng(s)\n        X, y = make_blobs(3000, centers=[[0, 0], [sep, 0]], cluster_std=1.0, random_state=s)\n        idx = np.concatenate([r.choice(np.flatnonzero(y == c), 10, replace=False) for c in (0, 1)])\n        yl = np.full(len(y), -1)\n        yl[idx] = y[idx]\n        lr = LogisticRegression().fit(X[idx], y[idx]).score(X, y)\n        ls = LabelSpreading(kernel=\"knn\", n_neighbors=10).fit(X, yl)\n        a.append((lr, float((ls.transduction_ == y).mean())))\n    print(sep, *[round(float(v), 3) for v in np.mean(a, axis=0)])",
+              "expected_output_note": "dua gumpalan tiga ribu titik, jarak pusat diubah, dua puluh label, rata rata dua puluh ulangan\njarak pusat | regresi logistik | penyebaran label\n1.0 0.657 0.573\n2.0 0.827 0.697\n4.0 0.972 0.83",
+              "explanation": "Kode membuat dua gumpalan Gauss dengan jarak pusat satu, dua, dan empat, dengan dua puluh label, lalu membandingkan regresi logistik dengan penyebaran label."
+            }
+          ],
+          "quick_check": {
+            "question": "Berapa akurasi sebenarnya pada kelompok keyakinan di atas nol koma sembilan sembilan?",
+            "options": [
+              "Hampir satu",
+              "Sekitar nol koma tujuh sembilan satu"
+            ],
+            "answer_index": 1,
+            "explanation": "Model terlalu percaya diri pada contoh ini.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca gumpalan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca gumpalan\n\nPada jarak pusat satu, regresi logistik sekitar nol koma enam lima tujuh dan penyebaran label sekitar nol koma lima tujuh tiga. Pada jarak dua, sekitar nol koma delapan dua tujuh dan nol koma enam sembilan tujuh. Pada jarak empat, sekitar nol koma sembilan tujuh dua dan nol koma delapan tiga. Penyebaran label kalah di semua jarak karena gumpalan Gauss tumpang tindih di tepinya, sehingga asumsi gugus tidak berlaku."
+            },
+            {
+              "type": "text",
+              "markdown": "## Bobot untuk pseudo label\n\nSatu ide untuk mengurangi dampak pseudo label yang salah adalah memberinya bobot menurut keandalan kelompok keyakinannya. Bila akurasi suatu kelompok keyakinan ditaksir dari set emas kecil, bobot log odds dari akurasi itu memberi bobot lebih besar pada kelompok yang lebih andal. Ini hanya gagasan, dan manfaatnya tidak diuji di sini."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kapan self-training berguna\n\nSelf-training lebih menjanjikan bila ada dua pandangan yang berbeda atas data yang sama, misalnya teks dan metadata, sehingga label dari satu pandangan mengajari pandangan lain. Ia juga berguna bila model akhir jauh lebih besar atau lebih ekspresif daripada model yang memberi pseudo label. Pada contoh, regresi logistik mengajari dirinya sendiri, dan itu sebabnya hasilnya datar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memeriksa asumsi gugus\n\nSebelum memakai penyebaran label, periksa asumsi gugus secara langsung. Gambar data dalam dua dimensi hasil reduksi, lihat apakah kelas membentuk kelompok terpisah, dan hitung berapa persen tetangga terdekat suatu butir berlabel sama. Bila persentase itu rendah pada butir berlabel, graf kemiripan akan membawa label yang salah ke butir tak berlabel."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca ulang hasil\n\nHasil pelajaran ini sengaja jujur: pada contoh ini butir tak berlabel hampir tidak membantu. Itu bukan berarti semi-supervised selalu gagal, melainkan bahwa manfaatnya bergantung pada struktur data. Laporkan hasil seperti ini, karena memilih hanya skenario yang menguntungkan metode memberi gambaran yang keliru."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dengan dua kelas, modelnya regresi logistik atau tetangga terdekat, dan kita hanya mencoba satu kombinasi pengaturan penyebaran label. Hasil bisa berbeda pada data nyata atau model lain."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: menganggap keyakinan tinggi berarti benar; memakai ambang tanpa mengukur akurasi pseudo label; membandingkan metode semi-supervised hanya dengan model yang lemah; dan memakai penyebaran label ketika kelas saling tumpang tindih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nPseudo label perlu diukur akurasinya pada set emas. Keyakinan model kecil bisa terlalu percaya diri. Penyebaran label menuntut asumsi gugus. Selalu bandingkan dengan baseline terawasi yang kuat."
+            }
+          ],
+          "quick_check": {
+            "question": "Mana metode terbaik pada bulan sabit dengan sepuluh label?",
+            "options": [
+              "Tetangga terdekat terawasi",
+              "Penyebaran label"
+            ],
+            "answer_index": 0,
+            "explanation": "Sekitar nol koma sembilan empat satu lawan nol koma enam enam satu dan nol koma delapan dua sembilan.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H3-03-2-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `pseudo_label(prob, ambang)` yang menerima peluang kelas positif dan mengembalikan daftar pasangan `(indeks, label)` untuk butir dengan `max(p, 1 - p) >= ambang`.",
+          "note": "Label adalah `1` bila `p >= 0.5`, selain itu `0`.",
+          "filename": "solution.py",
+          "starter_code": "def pseudo_label(prob, ambang):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "pseudo_label([0.95, 0.5, 0.1, 0.7], 0.9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pseudo_label([0.95, 0.5, 0.1, 0.7], 0.9) == [(0, 1), (2, 0)]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "pseudo_label([], 0.9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pseudo_label([], 0.9) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "pseudo_label([0.6, 0.4], 0.6)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pseudo_label([0.6, 0.4], 0.6) == [(0, 1), (1, 0)]"
+              }
+            ]
+          },
+          "hint": "Pakai enumerate dan `int(p >= 0.5)`.",
+          "solution": "def pseudo_label(prob, ambang):\n    out = []\n    for i, p in enumerate(prob):\n        if max(p, 1 - p) >= ambang:\n            out.append((i, int(p >= 0.5)))\n    return out",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-03-2-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `akurasi_pseudo(prob, benar, ambang)` yang mengembalikan akurasi pseudo label pada butir yang melewati ambang yang sama, dibulatkan tiga desimal, dan `None` bila tidak ada butir terpilih.",
+          "note": "`benar` adalah label sebenarnya.",
+          "filename": "solution.py",
+          "starter_code": "def akurasi_pseudo(prob, benar, ambang):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "akurasi_pseudo([0.95, 0.1, 0.9], [1, 1, 1], 0.9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_pseudo([0.95, 0.1, 0.9], [1, 1, 1], 0.9) == 0.667"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "akurasi_pseudo([0.6], [1], 0.9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_pseudo([0.6], [1], 0.9) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "akurasi_pseudo([0.9, 0.2], [1, 0], 0.7)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_pseudo([0.9, 0.2], [1, 0], 0.7) == 1.0"
+              }
+            ]
+          },
+          "hint": "Bandingkan `int(p >= 0.5)` dengan label sebenarnya.",
+          "solution": "def akurasi_pseudo(prob, benar, ambang):\n    pilih = [(int(p >= 0.5), b) for p, b in zip(prob, benar) if max(p, 1 - p) >= ambang]\n    if not pilih:\n        return None\n    return round(sum(1 for a, b in pilih if a == b) / len(pilih), 3)",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-03-2-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `bobot_lf(akurasi)` yang mengembalikan `log(a / (1 - a))` dibulatkan tiga desimal, dengan `a` dijepit ke rentang nol koma nol satu sampai nol koma sembilan sembilan.",
+          "note": "Impor `math` di dalam fungsi.",
+          "filename": "solution.py",
+          "starter_code": "def bobot_lf(akurasi):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bobot_lf(0.8)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_lf(0.8) == 1.386"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bobot_lf(0.5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_lf(0.5) == 0.0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bobot_lf(1.0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_lf(1.0) == 4.595"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "bobot_lf(0.2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_lf(0.2) == -1.386"
+              }
+            ]
+          },
+          "hint": "Jepit dengan min dan max.",
+          "solution": "def bobot_lf(akurasi):\n    import math\n    a = min(max(akurasi, 0.01), 0.99)\n    return round(math.log(a / (1 - a)), 3)",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-03-2-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `pilih_ambang(prob, benar, kandidat, target)` yang mengembalikan ambang terkecil dalam `kandidat` yang memilih setidaknya satu butir dengan akurasi pseudo label sekurangnya `target`, atau `None` bila tidak ada.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def pilih_ambang(prob, benar, kandidat, target):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "pilih_ambang([0.6, 0.95, 0.1], [0, 1, 1], [0....",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_ambang([0.6, 0.95, 0.1], [0, 1, 1], [0.9, 0.5], 0.9) is None"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "pilih_ambang([0.6, 0.7], [0, 1], [0.5, 0.65],...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_ambang([0.6, 0.7], [0, 1], [0.5, 0.65], 0.9) == 0.65"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "pilih_ambang([0.9], [0], [0.5], 0.5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_ambang([0.9], [0], [0.5], 0.5) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "pilih_ambang([0.95], [1], [0.9], 0.9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_ambang([0.95], [1], [0.9], 0.9) == 0.9"
+              }
+            ]
+          },
+          "hint": "Urutkan kandidat dan periksa dari yang terkecil.",
+          "solution": "def pilih_ambang(prob, benar, kandidat, target):\n    for t in sorted(kandidat):\n        pilih = [(int(p >= 0.5), b) for p, b in zip(prob, benar) if max(p, 1 - p) >= t]\n        if pilih and sum(1 for a, b in pilih if a == b) / len(pilih) >= target:\n            return t\n    return None",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang terjadi pada akurasi uji saat self-training pada contoh gumpalan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Hampir tidak berubah",
+              "description": ""
+            },
+            {
+              "label": "Naik tajam",
+              "description": ""
+            },
+            {
+              "label": "Turun tajam",
+              "description": ""
+            },
+            {
+              "label": "Menjadi satu",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat semua ambang.",
+          "explanation": "Akurasi tetap sekitar nol koma tujuh nol dua sampai nol koma tujuh nol sembilan."
+        },
+        {
+          "q": "Berapa akurasi sebenarnya pada kelompok keyakinan di atas nol koma sembilan sembilan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar nol koma tujuh sembilan satu",
+              "description": ""
+            },
+            {
+              "label": "Hampir satu",
+              "description": ""
+            },
+            {
+              "label": "Sekitar nol koma lima",
+              "description": ""
+            },
+            {
+              "label": "Sekitar nol koma sembilan sembilan",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Keyakinan lawan akurasi.",
+          "explanation": "Model terlalu percaya diri pada contoh ini."
+        },
+        {
+          "q": "Mana metode terbaik pada bulan sabit dengan sepuluh label?",
+          "code": null,
+          "options": [
+            {
+              "label": "Tetangga terdekat terawasi",
+              "description": ""
+            },
+            {
+              "label": "Penyebaran label",
+              "description": ""
+            },
+            {
+              "label": "Regresi logistik",
+              "description": ""
+            },
+            {
+              "label": "Semuanya sama",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan tiga angka.",
+          "explanation": "Sekitar nol koma sembilan empat satu lawan nol koma enam enam satu dan nol koma delapan dua sembilan."
+        },
+        {
+          "q": "Mengapa penyebaran label kalah pada gumpalan yang tumpang tindih?",
+          "code": null,
+          "options": [
+            {
+              "label": "Asumsi gugus tidak berlaku",
+              "description": ""
+            },
+            {
+              "label": "Terlalu banyak label",
+              "description": ""
+            },
+            {
+              "label": "Fitur terlalu sedikit",
+              "description": ""
+            },
+            {
+              "label": "Data tak seimbang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Asumsi.",
+          "explanation": "Gumpalan tumpang tindih di tepi sehingga tetangga membawa label yang salah."
+        },
+        {
+          "q": "Bagaimana memilih ambang pseudo label dengan baik?",
+          "code": null,
+          "options": [
+            {
+              "label": "Ukur akurasi pseudo label pada set emas kecil",
+              "description": ""
+            },
+            {
+              "label": "Pilih yang paling tinggi",
+              "description": ""
+            },
+            {
+              "label": "Pilih nol koma lima",
+              "description": ""
+            },
+            {
+              "label": "Pilih acak",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Ukur.",
+          "explanation": "Keyakinan model tidak menjamin akurasi."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menganggap keyakinan model sama dengan akurasi. Lebih baik: Ukur akurasi pseudo label pada set emas kecil.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menganggap keyakinan model sama dengan akurasi.",
+          "fix": "Ukur akurasi pseudo label pada set emas kecil."
+        },
+        {
+          "mistake": "Memakai penyebaran label ketika kelas tumpang tindih.",
+          "fix": "Periksa asumsi gugus dan bandingkan dengan baseline terawasi."
+        },
+        {
+          "mistake": "Hanya membandingkan dengan baseline lemah.",
+          "fix": "Coba model terawasi yang fleksibel seperti tetangga terdekat."
+        }
+      ],
+      "summary": [
+        "Self-training hanya membantu bila model dan data memberi sudut pandang berbeda.",
+        "Keyakinan model kecil sering lebih tinggi daripada akurasi sebenarnya.",
+        "Penyebaran label menuntut asumsi gugus.",
+        "Bandingkan selalu dengan baseline terawasi yang kuat."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Semi-supervised: pseudo label, penyebaran label, dan keyakinan model"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat dua gumpalan dalam sepuluh dimensi dengan dua puluh empat label emas dan lima ribu butir tak berlabel. Untuk empat ambang, kode menjalankan self-training satu putaran dan lima putaran dengan regresi logistik, lalu mencatat akurasi uji, jumlah butir yang ditambahkan, dan akurasi pseudo label putaran pertama."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\ndef jalan(seed, ambang, putaran):\n    r = np.random.default_rng(seed)\n    d = 10\n    w0 = np.random.default_rng(99).normal(0, 1, d)\n    mu = w0 / np.linalg.norm(w0) * 1.6\n    def mk(n):\n        y = (r.random(n) < 0.5).astype(int)\n        X = r.normal(0, 1, (n, d)) + (2 * y[:, None] - 1) * mu / 2\n        return X, y\n    Xl, yl = mk(24)\n    Xu, yu = mk(5000)\n    Xt, yt = mk(20000)\n    X, y = Xl.copy(), yl.copy()\n    pool = np.arange(len(Xu))\n    hist = []\n    for _ in range(putaran):\n        m = LogisticRegression(max_iter=500).fit(X, y)\n        if len(pool) == 0:\n            break\n        p = m.predict_proba(Xu[pool])[:, 1]\n        yakin = np.maximum(p, 1 - p) >= ambang\n        pilih = pool[yakin]\n        pl = (p[yakin] >= 0.5).astype(int)\n        hist.append((len(pilih), float((pl == yu[pilih]).mean()) if len(pilih) else float(\"nan\")))\n        X = np.vstack([X, Xu[pilih]])\n        y = np.concatenate([y, pl])\n        pool = pool[~yakin]\n    m = LogisticRegression(max_iter=500).fit(X, y)\n    return float(m.score(Xt, yt)), hist\nprint(\"dua puluh empat label emas, lima ribu butir tanpa label, dua gumpalan dalam sepuluh dimensi, regresi logistik, rata rata delapan ulangan\")\nres = {}\nfor amb in [0.6, 0.8, 0.9, 0.99]:\n    a1 = [jalan(s, amb, 1) for s in range(8)]\n    a5 = [jalan(s, amb, 5) for s in range(8)]\n    res[amb] = (a1, a5)\nb = [jalan(s, 2.0, 1)[0] for s in range(8)]\nprint(\"hanya label emas\", round(float(np.mean(b)), 3))\nprint(\"ambang | akurasi satu putaran | akurasi lima putaran | butir ditambahkan putaran pertama | akurasi pseudo label putaran pertama\")\nfor amb, (a1, a5) in res.items():\n    h = [x[1][0] for x in a1]\n    print(amb, round(float(np.mean([x[0] for x in a1])), 3), round(float(np.mean([x[0] for x in a5])), 3), round(float(np.mean([x[0] for x in h])), 1), round(float(np.nanmean([x[1] for x in h])), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik hampir tanpa regularisasi dari enam puluh label pada dua puluh fitur, lalu mengelompokkan tiga puluh ribu butir uji menurut keyakinan prediksi dan mengukur akurasi sebenarnya tiap kelompok."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(44)\nd = 20\nw0 = r.normal(0, 1, d)\ndef mk(n, t=1.5):\n    X = r.normal(0, 1, (n, d))\n    p = 1 / (1 + np.exp(-(X @ w0) * t / 2))\n    return X, (r.random(n) < p).astype(int)\nXl, yl = mk(60)\nXt, yt = mk(30000)\nm = LogisticRegression(max_iter=1000, C=100).fit(Xl, yl)\np = m.predict_proba(Xt)[:, 1]\nconf = np.maximum(p, 1 - p)\nbenar = ((p >= 0.5).astype(int) == yt)\nprint(\"enam puluh label, dua puluh fitur, regresi logistik hampir tanpa regularisasi, tiga puluh ribu butir uji\")\nprint(\"rentang keyakinan | porsi butir | akurasi sebenarnya\")\nfor lo, hi in [(0.5, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 0.9), (0.9, 0.99), (0.99, 1.01)]:\n    mk_ = (conf >= lo) & (conf < hi)\n    print(lo, hi, round(float(mk_.mean()), 3), round(float(benar[mk_].mean()), 3) if mk_.any() else None)\nprint(\"akurasi keseluruhan\", round(float(benar.mean()), 3), \"keyakinan rata rata\", round(float(conf.mean()), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode memakai dua bulan sabit dengan tiga ribu titik dan empat sampai lima puluh label. Regresi logistik, tetangga terdekat, dan penyebaran label dibandingkan pada seluruh titik, rata rata dua puluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import make_moons\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.neighbors import KNeighborsClassifier\nfrom sklearn.semi_supervised import LabelSpreading\nprint(\"dua bulan sabit, tiga ribu titik, rata rata dua puluh ulangan, akurasi pada seluruh titik\")\nprint(\"label | regresi logistik | tetangga terdekat | penyebaran label\")\nfor nl in [4, 10, 20, 50]:\n    a = []\n    for s in range(20):\n        r = np.random.default_rng(s)\n        X, y = make_moons(3000, noise=0.1, random_state=s)\n        idx = np.concatenate([r.choice(np.flatnonzero(y == c), nl // 2, replace=False) for c in (0, 1)])\n        yl = np.full(len(y), -1)\n        yl[idx] = y[idx]\n        lr = LogisticRegression().fit(X[idx], y[idx]).score(X, y)\n        kn = KNeighborsClassifier(1).fit(X[idx], y[idx]).score(X, y)\n        ls = LabelSpreading(kernel=\"knn\", n_neighbors=10).fit(X, yl)\n        a.append((lr, kn, float((ls.transduction_ == y).mean())))\n    print(nl, *[round(float(v), 3) for v in np.mean(a, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat dua gumpalan Gauss dengan jarak pusat satu, dua, dan empat, dengan dua puluh label, lalu membandingkan regresi logistik dengan penyebaran label."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.datasets import make_blobs\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.semi_supervised import LabelSpreading\nprint(\"dua gumpalan tiga ribu titik, jarak pusat diubah, dua puluh label, rata rata dua puluh ulangan\")\nprint(\"jarak pusat | regresi logistik | penyebaran label\")\nfor sep in [1.0, 2.0, 4.0]:\n    a = []\n    for s in range(20):\n        r = np.random.default_rng(s)\n        X, y = make_blobs(3000, centers=[[0, 0], [sep, 0]], cluster_std=1.0, random_state=s)\n        idx = np.concatenate([r.choice(np.flatnonzero(y == c), 10, replace=False) for c in (0, 1)])\n        yl = np.full(len(y), -1)\n        yl[idx] = y[idx]\n        lr = LogisticRegression().fit(X[idx], y[idx]).score(X, y)\n        ls = LabelSpreading(kernel=\"knn\", n_neighbors=10).fit(X, yl)\n        a.append((lr, float((ls.transduction_ == y).mean())))\n    print(sep, *[round(float(v), 3) for v in np.mean(a, axis=0)])"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H3-03-3",
+      "title": "Transfer learning, anggaran label, dan pemantauan fungsi pelabelan",
+      "estimated_minutes": 35,
+      "read_minutes": 8,
+      "objectives": [
+        "Menunjukkan bahwa representasi pra latih mengurangi kebutuhan label",
+        "Menunjukkan bahwa pra latih dari domain yang salah merugikan",
+        "Menghitung anggaran label minimal untuk akurasi target",
+        "Memantau fungsi pelabelan yang rusak lewat kecocokan antar fungsi"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Meminjam pengetahuan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Meminjam pengetahuan\n\nTransfer learning memakai representasi yang dipelajari dari data lain, biasanya data besar tanpa label atau dengan label tugas lain, lalu menyesuaikannya pada tugas target yang labelnya sedikit. Pada praktik nyata ini berupa model bahasa atau citra yang sudah dilatih. Pelajaran ini memakai simulasi kecil dengan reduksi dimensi sebagai pengganti pra latih, sehingga mekanismenya terlihat tanpa model besar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Rancangan simulasi\n\nData dibangkitkan dari lima faktor laten yang tercampur menjadi enam puluh fitur dan ditambah noise. Label target ditentukan faktor laten itu. Pra latih berupa PCA lima komponen yang dipelajari dari dua puluh ribu butir tanpa label, jadi tanpa satu pun label target."
+            },
+            {
+              "type": "code_example",
+              "filename": "pra_latih.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.decomposition import PCA\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(51)\nk, d = 5, 60\nA = r.normal(0, 1, (k, d))\nv = r.normal(0, 1, k)\ndef mk(n):\n    z = r.normal(0, 1, (n, k))\n    X = z @ A + r.normal(0, 1.5, (n, d))\n    y = (z @ v + r.normal(0, 0.5, n) > 0).astype(int)\n    return X, y\nXu, _ = mk(20000)\nXt, yt = mk(20000)\npca = PCA(n_components=k).fit(Xu)\nprint(\"pra latih tanpa label: PCA lima komponen dari dua puluh ribu butir tanpa label, lalu regresi logistik pada label target, rata rata dua puluh ulangan\")\nprint(\"label target | fitur mentah enam puluh | fitur hasil pra latih\")\nfor n in [20, 50, 100, 500, 2000]:\n    a = []\n    for s in range(20):\n        X, y = mk(n)\n        if len(set(y)) < 2:\n            continue\n        m1 = LogisticRegression(max_iter=1000).fit(X, y).score(Xt, yt)\n        m2 = LogisticRegression(max_iter=1000).fit(pca.transform(X), y).score(pca.transform(Xt), yt)\n        a.append((m1, m2))\n    print(n, *[round(float(x), 3) for x in np.mean(a, axis=0)])",
+              "expected_output_note": "pra latih tanpa label: PCA lima komponen dari dua puluh ribu butir tanpa label, lalu regresi logistik pada label target, rata rata dua puluh ulangan\nlabel target | fitur mentah enam puluh | fitur hasil pra latih\n20 0.814 0.84\n50 0.885 0.896\n100 0.881 0.91\n500 0.891 0.923\n2000 0.917 0.925",
+              "explanation": "Kode melatih PCA lima komponen dari dua puluh ribu butir tanpa label, lalu melatih regresi logistik pada label target dalam jumlah kecil sampai besar, dengan fitur mentah atau dengan fitur hasil PCA, rata rata dua puluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pra latih\n\nDengan dua puluh label, fitur mentah mencapai sekitar nol koma delapan satu empat dan fitur pra latih sekitar nol koma delapan empat. Dengan lima puluh label, sekitar nol koma delapan delapan lima dan nol koma delapan sembilan enam. Dengan seratus label, nol koma delapan delapan satu dan nol koma sembilan satu. Dengan lima ratus label, nol koma delapan sembilan satu dan nol koma sembilan dua tiga. Dengan dua ribu label, nol koma sembilan satu tujuh dan nol koma sembilan dua lima."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pola keuntungan\n\nKeuntungan terbesar ada pada label sedikit, sekitar tiga poin persen pada seratus label, dan menyempit menjadi kurang dari satu poin pada dua ribu label. Dengan label yang banyak, model dapat belajar representasi sendiri dari label, sehingga pra latih kurang bernilai."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pra latih dari domain yang salah\n\nPra latih membantu bila sumbernya mirip tugas target. Bila berbeda, representasinya menekankan hal yang tidak relevan."
+            },
+            {
+              "type": "code_example",
+              "filename": "transfer_negatif.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.decomposition import PCA\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(52)\nk, d = 5, 60\nA = r.normal(0, 1, (k, d))\nB = r.normal(0, 1, (k, d))\nv = r.normal(0, 1, k)\ndef mk(n, M):\n    z = r.normal(0, 1, (n, k))\n    X = z @ M + r.normal(0, 1.5, (n, d))\n    y = (z @ v + r.normal(0, 0.5, n) > 0).astype(int)\n    return X, y\nXs, _ = mk(20000, B)\nXa, _ = mk(20000, A)\nXt, yt = mk(20000, A)\npb = PCA(n_components=k).fit(Xs)\npa = PCA(n_components=k).fit(Xa)\nprint(\"label target seratus, rata rata dua puluh ulangan, sumber pra latih berbeda\")\nprint(\"sumber pra latih | akurasi\")\na = []\nfor s in range(20):\n    X, y = mk(100, A)\n    a.append((LogisticRegression(max_iter=1000).fit(X, y).score(Xt, yt),\n              LogisticRegression(max_iter=1000).fit(pa.transform(X), y).score(pa.transform(Xt), yt),\n              LogisticRegression(max_iter=1000).fit(pb.transform(X), y).score(pb.transform(Xt), yt)))\nm = np.mean(a, axis=0)\nprint(\"tanpa pra latih\", round(float(m[0]), 3))\nprint(\"pra latih dari domain yang sama\", round(float(m[1]), 3))\nprint(\"pra latih dari domain yang berbeda\", round(float(m[2]), 3))",
+              "expected_output_note": "label target seratus, rata rata dua puluh ulangan, sumber pra latih berbeda\nsumber pra latih | akurasi\ntanpa pra latih 0.827\npra latih dari domain yang sama 0.864\npra latih dari domain yang berbeda 0.714",
+              "explanation": "Kode membandingkan tiga kondisi dengan seratus label target: tanpa pra latih, PCA dari domain yang sama, dan PCA dari domain dengan campuran faktor yang berbeda."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca transfer negatif\n\nTanpa pra latih akurasi sekitar nol koma delapan dua tujuh. Pra latih dari domain yang sama menaikkannya ke sekitar nol koma delapan enam empat. Pra latih dari domain yang berbeda menurunkannya ke sekitar nol koma tujuh satu empat, jauh lebih buruk daripada tanpa pra latih. Pra latih yang tidak cocok bukan sekadar tidak berguna, tetapi merugikan."
+            }
+          ],
+          "quick_check": {
+            "question": "Kapan keuntungan pra latih paling besar pada contoh?",
+            "options": [
+              "Saat label target sedikit",
+              "Saat label sangat banyak"
+            ],
+            "answer_index": 0,
+            "explanation": "Selisih menyempit dari beberapa poin menjadi kurang dari satu poin pada dua ribu label.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Memeriksa kecocokan sumber",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Memeriksa kecocokan sumber\n\nSebelum memakai representasi pra latih, uji pada sampel kecil label target dan bandingkan dengan fitur mentah. Bila representasi pra latih tidak lebih baik dengan label sedikit, kemungkinan sumbernya kurang cocok. Uji ini murah dan sebaiknya menjadi langkah pertama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Berapa label yang cukup\n\nPertanyaan praktis yang sering muncul adalah berapa label yang perlu dibeli. Kurva belajar menjawabnya: ukur akurasi pada beberapa anggaran label, lalu cari anggaran terkecil yang mencapai akurasi target."
+            },
+            {
+              "type": "code_example",
+              "filename": "kurva_anggaran.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.decomposition import PCA\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(53)\nk, d = 5, 60\nA = r.normal(0, 1, (k, d))\nv = r.normal(0, 1, k)\ndef mk(n):\n    z = r.normal(0, 1, (n, k))\n    X = z @ A + r.normal(0, 1.5, (n, d))\n    y = (z @ v + r.normal(0, 0.5, n) > 0).astype(int)\n    return X, y\nXu, _ = mk(20000)\nXt, yt = mk(20000)\npca = PCA(n_components=k).fit(Xu)\nbud = [20, 50, 100, 200, 500, 1000, 2000, 5000]\nra, rb = [], []\nfor n in bud:\n    a = []\n    for s in range(15):\n        X, y = mk(n)\n        a.append((LogisticRegression(max_iter=1000).fit(X, y).score(Xt, yt), LogisticRegression(max_iter=1000).fit(pca.transform(X), y).score(pca.transform(Xt), yt)))\n    m = np.mean(a, axis=0)\n    ra.append(float(m[0]))\n    rb.append(float(m[1]))\nprint(\"label | fitur mentah | fitur pra latih\")\nfor n, x, y_ in zip(bud, ra, rb):\n    print(n, round(x, 3), round(y_, 3))\nfor tgt in [0.85, 0.9]:\n    f = lambda c: next((n for n, a in zip(bud, c) if a >= tgt), None)\n    print(\"label minimal untuk akurasi\", tgt, \"mentah\", f(ra), \"pra latih\", f(rb))",
+              "expected_output_note": "label | fitur mentah | fitur pra latih\n20 0.811 0.833\n50 0.86 0.88\n100 0.87 0.897\n200 0.865 0.902\n500 0.877 0.905\n1000 0.894 0.907\n2000 0.9 0.907\n5000 0.905 0.908\nlabel minimal untuk akurasi 0.85 mentah 50 pra latih 50\nlabel minimal untuk akurasi 0.9 mentah 2000 pra latih 200",
+              "explanation": "Kode menghitung akurasi pada anggaran dua puluh sampai lima ribu label, dengan fitur mentah dan fitur pra latih, rata rata lima belas ulangan, lalu mencari anggaran minimal untuk akurasi target nol koma delapan lima dan nol koma sembilan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca kurva\n\nUntuk akurasi nol koma delapan lima, kedua cara memerlukan sekitar lima puluh label. Untuk akurasi nol koma sembilan, fitur mentah memerlukan sekitar dua ribu label dan fitur pra latih sekitar dua ratus. Pada anggaran besar kedua kurva mendekat, sekitar nol koma sembilan nol lima untuk mentah dan nol koma sembilan nol delapan untuk pra latih pada lima ribu label."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti hasilnya\n\nPra latih menghemat label paling banyak pada target yang menuntut. Ukuran itu lebih berguna daripada pernyataan umum bahwa pra latih selalu membantu, karena menentukan berapa banyak uang pelabelan yang dihemat untuk target tertentu. Pada contoh ini penghematannya sekitar sepuluh kali lipat untuk target nol koma sembilan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Fungsi yang rusak diam diam\n\nFungsi pelabelan dapat rusak tanpa pemberitahuan. Format data hulu berubah, kata kunci bergeser maknanya, atau sumber luar mati. Karena tidak ada label emas baru tiap bulan, kita perlu sinyal yang tersedia tanpa label: cakupan tiap fungsi dan kecocokannya dengan fungsi lain."
+            },
+            {
+              "type": "code_example",
+              "filename": "pantau_lf.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\n\ndef buat_lf(r, y, cov, acc):\n    n = len(y)\n    ada = r.random(n) < cov\n    benar = r.random(n) < acc\n    out = np.where(benar, y, 1 - y).astype(float)\n    out[~ada] = np.nan\n    return out\n\nr = np.random.default_rng(54)\nn = 3000\nspec = [(0.6, 0.85), (0.4, 0.75), (0.5, 0.7), (0.5, 0.8)]\nprint(\"dua belas bulan, tiga ribu butir per bulan, empat fungsi pelabelan, fungsi ketiga rusak mulai bulan ketujuh (akurasi turun ke setengah dan cakupan naik)\")\nprint(\"bulan | cakupan tiap fungsi | kesepakatan fungsi ketiga dengan yang lain | kesepakatan dasar | ditandai\")\ndasar = []\nfor b in range(12):\n    y = (r.random(n) < 0.5).astype(int)\n    L = []\n    for i, (c, a) in enumerate(spec):\n        if i == 2 and b >= 6:\n            c, a = 0.8, 0.5\n        L.append(buat_lf(r, y, c, a))\n    L = np.array(L).T\n    cov = np.round((~np.isnan(L)).mean(axis=0), 2).tolist()\n    ag = []\n    for j in (0, 1, 3):\n        m = ~np.isnan(L[:, 2]) & ~np.isnan(L[:, j])\n        ag.append(float((L[m, 2] == L[m, j]).mean()))\n    a3 = float(np.mean(ag))\n    if b < 3:\n        dasar.append(a3)\n    ref = float(np.mean(dasar))\n    print(b + 1, cov, round(a3, 3), round(ref, 3), ref - a3 > 0.05)",
+              "expected_output_note": "dua belas bulan, tiga ribu butir per bulan, empat fungsi pelabelan, fungsi ketiga rusak mulai bulan ketujuh (akurasi turun ke setengah dan cakupan naik)\nbulan | cakupan tiap fungsi | kesepakatan fungsi ketiga dengan yang lain | kesepakatan dasar | ditandai\n1 [0.62, 0.41, 0.5, 0.49] 0.63 0.63 False\n2 [0.61, 0.42, 0.51, 0.49] 0.609 0.619 False\n3 [0.6, 0.41, 0.49, 0.5] 0.624 0.621 False\n4 [0.6, 0.4, 0.52, 0.51] 0.624 0.621 False\n5 [0.58, 0.41, 0.49, 0.48] 0.594 0.621 False\n6 [0.6, 0.41, 0.5, 0.51] 0.621 0.621 False\n7 [0.6, 0.41, 0.79, 0.51] 0.51 0.621 True\n8 [0.59, 0.4, 0.79, 0.51] 0.492 0.621 True\n9 [0.6, 0.4, 0.79, 0.5] 0.509 0.621 True\n10 [0.6, 0.4, 0.8, 0.5] 0.506 0.621 True\n11 [0.59, 0.4, 0.8, 0.51] 0.498 0.621 True\n12 [0.59, 0.39, 0.8, 0.49] 0.51 0.621 True",
+              "explanation": "Kode mensimulasikan dua belas bulan dengan empat fungsi pelabelan. Mulai bulan ketujuh fungsi ketiga rusak: akurasinya turun ke setengah dan cakupannya naik. Kode mencatat cakupan, kecocokan fungsi ketiga dengan tiga fungsi lain, dan menandai bulan bila kecocokan turun lebih dari lima poin persen dari dasar tiga bulan pertama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pemantauan\n\nSebelum bulan ketujuh, cakupan fungsi ketiga sekitar nol koma lima dan kecocokannya sekitar nol koma enam. Mulai bulan ketujuh cakupannya melonjak ke sekitar nol koma tujuh sembilan sampai nol koma delapan, dan kecocokan jatuh ke sekitar nol koma lima satu sampai nol koma empat sembilan, dibanding dasar sekitar nol koma enam dua satu. Bulan ketujuh sampai kedua belas ditandai dan tidak ada tanda palsu pada enam bulan pertama."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang terjadi bila pra latih berasal dari domain yang berbeda?",
+            "options": [
+              "Akurasi naik",
+              "Akurasi turun di bawah tanpa pra latih"
+            ],
+            "answer_index": 1,
+            "explanation": "Sekitar nol koma tujuh satu empat lawan nol koma delapan dua tujuh tanpa pra latih.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Dari sinyal ke tindakan",
+          "read_minutes": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Dari sinyal ke tindakan\n\nLonjakan cakupan bersama turunnya kecocokan adalah ciri khas fungsi yang mulai menjawab hal yang tidak seharusnya. Tindakannya: nonaktifkan atau perbaiki fungsi, periksa sampel butir yang dijawabnya, dan latih ulang model akhir. Ambang lima poin persen hanya contoh, dan harus dikalibrasi pada variasi bulanan normal."
+            },
+            {
+              "type": "text",
+              "markdown": "## Fine-tuning dan fitur beku\n\nAda dua cara memakai model pra latih. Fitur beku memakai keluarannya apa adanya lalu melatih model kecil di atasnya, seperti regresi logistik di atas PCA pada contoh. Fine-tuning ikut memperbarui bobot model pra latih pada data target. Fitur beku murah dan stabil dengan label sedikit, sedangkan fine-tuning memerlukan lebih banyak label dan lebih mudah overfit."
+            },
+            {
+              "type": "text",
+              "markdown": "## Biaya tersembunyi pra latih\n\nRepresentasi pra latih membawa asumsi dari sumbernya, termasuk bias data sumber. Model yang memakainya mewarisi bias itu walau label target bersih. Catat sumber pra latih, tanggal data, dan batasannya, supaya orang lain tahu dari mana perilaku model berasal."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menggabungkan semua sumber\n\nDalam praktik kita sering menggabungkan beberapa sumber: sedikit label emas, banyak label lemah, dan representasi pra latih. Urutan yang masuk akal adalah menyiapkan set emas kecil untuk evaluasi, menulis fungsi pelabelan untuk melabeli data banyak, memakai pra latih bila uji kecocokannya lolos, lalu memakai sisa anggaran untuk melabeli butir yang paling meragukan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengukur manfaat tiap sumber\n\nTiap sumber perlu dinilai dengan evaluasi yang sama pada set emas. Tambahkan sumber satu per satu dan catat perubahan akurasinya. Sumber yang tidak menaikkan akurasi atau menurunkannya sebaiknya dibuang, karena menambah kompleksitas tanpa manfaat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. PCA hanya pengganti sederhana untuk pra latih nyata, data adalah simulasi dengan faktor laten linear, dan kerusakan fungsi pada pemantauan tegas dan satu kali saja."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: memakai representasi pra latih tanpa mengujinya pada label target; menyimpulkan bahwa pra latih selalu membantu; membeli label tanpa kurva belajar; dan tidak memantau fungsi pelabelan setelah dipasang."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nPra latih menghemat label terutama pada target yang menuntut. Pra latih dari domain salah merugikan. Kurva belajar menentukan anggaran label. Cakupan dan kecocokan antar fungsi memantau fungsi yang rusak."
+            }
+          ],
+          "quick_check": {
+            "question": "Berapa kira kira label untuk akurasi nol koma sembilan dengan fitur pra latih?",
+            "options": [
+              "Sekitar dua ratus",
+              "Sekitar dua puluh"
+            ],
+            "answer_index": 0,
+            "explanation": "Fitur mentah memerlukan sekitar dua ribu.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H3-03-3-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `anggaran_minimal(anggaran, akurasi, target)` yang mengembalikan anggaran pertama yang akurasinya sekurangnya `target`, atau `None` bila tidak ada.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def anggaran_minimal(anggaran, akurasi, target):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "anggaran_minimal([20, 50, 100], [0.8, 0.86, 0...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert anggaran_minimal([20, 50, 100], [0.8, 0.86, 0.9], 0.85) == 50"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "anggaran_minimal([20], [0.5], 0.9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert anggaran_minimal([20], [0.5], 0.9) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "anggaran_minimal([], [], 0.5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert anggaran_minimal([], [], 0.5) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "anggaran_minimal([20, 50], [0.9, 0.9], 0.9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert anggaran_minimal([20, 50], [0.9, 0.9], 0.9) == 20"
+              }
+            ]
+          },
+          "hint": "Iterasi pasangan dengan zip.",
+          "solution": "def anggaran_minimal(anggaran, akurasi, target):\n    for b, a in zip(anggaran, akurasi):\n        if a >= target:\n            return b\n    return None",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-03-3-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `bulan_turun(cakupan, dasar, toleransi)` yang mengembalikan daftar indeks bulan tempat `dasar - cakupan` lebih besar dari `toleransi`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def bulan_turun(cakupan, dasar, toleransi):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bulan_turun([0.6, 0.59, 0.4, 0.5], 0.6, 0.05)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bulan_turun([0.6, 0.59, 0.4, 0.5], 0.6, 0.05) == [2, 3]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bulan_turun([], 0.6, 0.05)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bulan_turun([], 0.6, 0.05) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bulan_turun([0.6], 0.6, 0.0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bulan_turun([0.6], 0.6, 0.0) == []"
+              }
+            ]
+          },
+          "hint": "Pakai enumerate.",
+          "solution": "def bulan_turun(cakupan, dasar, toleransi):\n    return [i for i, c in enumerate(cakupan) if dasar - c > toleransi]",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-03-3-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `tingkat_setuju(a, b)` yang mengembalikan proporsi posisi sama pada pasangan yang kedua jawabannya bukan `None`, dibulatkan tiga desimal, dan `None` bila tidak ada pasangan.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def tingkat_setuju(a, b):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "tingkat_setuju([1, None, 0, 1], [1, 1, 1, None])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tingkat_setuju([1, None, 0, 1], [1, 1, 1, None]) == 0.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "tingkat_setuju([None], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tingkat_setuju([None], [1]) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "tingkat_setuju([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tingkat_setuju([], []) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "tingkat_setuju([1, 0], [1, 0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tingkat_setuju([1, 0], [1, 0]) == 1.0"
+              }
+            ]
+          },
+          "hint": "Saring pasangan dengan dua jawaban terlebih dulu.",
+          "solution": "def tingkat_setuju(a, b):\n    pasang = [(x, y) for x, y in zip(a, b) if x is not None and y is not None]\n    if not pasang:\n        return None\n    return round(sum(1 for x, y in pasang if x == y) / len(pasang), 3)",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H3-03-3-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `taksir_akurasi_lf(eij, eik, ejk)` yang menaksir akurasi fungsi `i` sebagai `(1 + sqrt(eij * eik / ejk)) / 2` dibulatkan tiga desimal.",
+          "note": "Kembalikan `None` bila `ejk <= 0` atau `eij * eik < 0`. Impor `math` di dalam fungsi.",
+          "filename": "solution.py",
+          "starter_code": "def taksir_akurasi_lf(eij, eik, ejk):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "taksir_akurasi_lf(0.48, 0.4, 0.3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert taksir_akurasi_lf(0.48, 0.4, 0.3) == 0.9"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "taksir_akurasi_lf(0.36, 0.36, 0.36)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert taksir_akurasi_lf(0.36, 0.36, 0.36) == 0.8"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "taksir_akurasi_lf(0.5, 0.5, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert taksir_akurasi_lf(0.5, 0.5, 0) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "taksir_akurasi_lf(0.0, 0.4, 0.3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert taksir_akurasi_lf(0.0, 0.4, 0.3) == 0.5"
+              }
+            ]
+          },
+          "hint": "Periksa penyebut dan tanda sebelum akar.",
+          "solution": "def taksir_akurasi_lf(eij, eik, ejk):\n    import math\n    if ejk <= 0 or eij * eik < 0:\n        return None\n    return round((1 + math.sqrt(eij * eik / ejk)) / 2, 3)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Kapan keuntungan pra latih paling besar pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Saat label target sedikit",
+              "description": ""
+            },
+            {
+              "label": "Saat label sangat banyak",
+              "description": ""
+            },
+            {
+              "label": "Saat tidak ada fitur",
+              "description": ""
+            },
+            {
+              "label": "Selalu sama",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat kurva.",
+          "explanation": "Selisih menyempit dari beberapa poin menjadi kurang dari satu poin pada dua ribu label."
+        },
+        {
+          "q": "Apa yang terjadi bila pra latih berasal dari domain yang berbeda?",
+          "code": null,
+          "options": [
+            {
+              "label": "Akurasi turun di bawah tanpa pra latih",
+              "description": ""
+            },
+            {
+              "label": "Akurasi naik",
+              "description": ""
+            },
+            {
+              "label": "Tidak berubah",
+              "description": ""
+            },
+            {
+              "label": "Model tidak bisa dilatih",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Transfer negatif.",
+          "explanation": "Sekitar nol koma tujuh satu empat lawan nol koma delapan dua tujuh tanpa pra latih."
+        },
+        {
+          "q": "Berapa kira kira label untuk akurasi nol koma sembilan dengan fitur pra latih?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar dua ratus",
+              "description": ""
+            },
+            {
+              "label": "Sekitar dua puluh",
+              "description": ""
+            },
+            {
+              "label": "Sekitar dua ribu",
+              "description": ""
+            },
+            {
+              "label": "Sekitar dua puluh ribu",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Kurva.",
+          "explanation": "Fitur mentah memerlukan sekitar dua ribu."
+        },
+        {
+          "q": "Sinyal apa yang menandai fungsi pelabelan rusak tanpa label emas?",
+          "code": null,
+          "options": [
+            {
+              "label": "Cakupan melonjak dan kecocokan dengan fungsi lain turun",
+              "description": ""
+            },
+            {
+              "label": "Jumlah butir turun",
+              "description": ""
+            },
+            {
+              "label": "Fitur bertambah",
+              "description": ""
+            },
+            {
+              "label": "Waktu pelatihan naik",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Dua sinyal.",
+          "explanation": "Fungsi ketiga naik cakupannya dan turun kecocokannya mulai bulan ketujuh."
+        },
+        {
+          "q": "Mengapa ambang lima poin persen perlu dikalibrasi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Variasi bulanan normal bisa berbeda",
+              "description": ""
+            },
+            {
+              "label": "Ambang selalu sama",
+              "description": ""
+            },
+            {
+              "label": "Poin persen tidak bisa dihitung",
+              "description": ""
+            },
+            {
+              "label": "Tidak perlu",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Variasi normal.",
+          "explanation": "Ambang terlalu kecil memicu alarm palsu, terlalu besar melewatkan kerusakan."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Memakai representasi pra latih tanpa mengujinya. Lebih baik: Bandingkan dengan fitur mentah pada sampel kecil label target.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Memakai representasi pra latih tanpa mengujinya.",
+          "fix": "Bandingkan dengan fitur mentah pada sampel kecil label target."
+        },
+        {
+          "mistake": "Membeli label tanpa kurva belajar.",
+          "fix": "Ukur akurasi pada beberapa anggaran dan cari anggaran minimal."
+        },
+        {
+          "mistake": "Tidak memantau fungsi pelabelan setelah dipasang.",
+          "fix": "Pantau cakupan dan kecocokan antar fungsi tiap periode."
+        }
+      ],
+      "summary": [
+        "Pra latih menghemat label terutama bila target menuntut dan label sedikit.",
+        "Pra latih dari domain yang tidak cocok bisa lebih buruk daripada tanpa pra latih.",
+        "Kurva belajar menentukan anggaran label minimal untuk akurasi target.",
+        "Pantau cakupan dan kecocokan fungsi pelabelan tiap periode."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Transfer learning, anggaran label, dan pemantauan fungsi pelabelan"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih PCA lima komponen dari dua puluh ribu butir tanpa label, lalu melatih regresi logistik pada label target dalam jumlah kecil sampai besar, dengan fitur mentah atau dengan fitur hasil PCA, rata rata dua puluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.decomposition import PCA\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(51)\nk, d = 5, 60\nA = r.normal(0, 1, (k, d))\nv = r.normal(0, 1, k)\ndef mk(n):\n    z = r.normal(0, 1, (n, k))\n    X = z @ A + r.normal(0, 1.5, (n, d))\n    y = (z @ v + r.normal(0, 0.5, n) > 0).astype(int)\n    return X, y\nXu, _ = mk(20000)\nXt, yt = mk(20000)\npca = PCA(n_components=k).fit(Xu)\nprint(\"pra latih tanpa label: PCA lima komponen dari dua puluh ribu butir tanpa label, lalu regresi logistik pada label target, rata rata dua puluh ulangan\")\nprint(\"label target | fitur mentah enam puluh | fitur hasil pra latih\")\nfor n in [20, 50, 100, 500, 2000]:\n    a = []\n    for s in range(20):\n        X, y = mk(n)\n        if len(set(y)) < 2:\n            continue\n        m1 = LogisticRegression(max_iter=1000).fit(X, y).score(Xt, yt)\n        m2 = LogisticRegression(max_iter=1000).fit(pca.transform(X), y).score(pca.transform(Xt), yt)\n        a.append((m1, m2))\n    print(n, *[round(float(x), 3) for x in np.mean(a, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode membandingkan tiga kondisi dengan seratus label target: tanpa pra latih, PCA dari domain yang sama, dan PCA dari domain dengan campuran faktor yang berbeda."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.decomposition import PCA\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(52)\nk, d = 5, 60\nA = r.normal(0, 1, (k, d))\nB = r.normal(0, 1, (k, d))\nv = r.normal(0, 1, k)\ndef mk(n, M):\n    z = r.normal(0, 1, (n, k))\n    X = z @ M + r.normal(0, 1.5, (n, d))\n    y = (z @ v + r.normal(0, 0.5, n) > 0).astype(int)\n    return X, y\nXs, _ = mk(20000, B)\nXa, _ = mk(20000, A)\nXt, yt = mk(20000, A)\npb = PCA(n_components=k).fit(Xs)\npa = PCA(n_components=k).fit(Xa)\nprint(\"label target seratus, rata rata dua puluh ulangan, sumber pra latih berbeda\")\nprint(\"sumber pra latih | akurasi\")\na = []\nfor s in range(20):\n    X, y = mk(100, A)\n    a.append((LogisticRegression(max_iter=1000).fit(X, y).score(Xt, yt),\n              LogisticRegression(max_iter=1000).fit(pa.transform(X), y).score(pa.transform(Xt), yt),\n              LogisticRegression(max_iter=1000).fit(pb.transform(X), y).score(pb.transform(Xt), yt)))\nm = np.mean(a, axis=0)\nprint(\"tanpa pra latih\", round(float(m[0]), 3))\nprint(\"pra latih dari domain yang sama\", round(float(m[1]), 3))\nprint(\"pra latih dari domain yang berbeda\", round(float(m[2]), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode menghitung akurasi pada anggaran dua puluh sampai lima ribu label, dengan fitur mentah dan fitur pra latih, rata rata lima belas ulangan, lalu mencari anggaran minimal untuk akurasi target nol koma delapan lima dan nol koma sembilan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\nfrom sklearn.decomposition import PCA\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(53)\nk, d = 5, 60\nA = r.normal(0, 1, (k, d))\nv = r.normal(0, 1, k)\ndef mk(n):\n    z = r.normal(0, 1, (n, k))\n    X = z @ A + r.normal(0, 1.5, (n, d))\n    y = (z @ v + r.normal(0, 0.5, n) > 0).astype(int)\n    return X, y\nXu, _ = mk(20000)\nXt, yt = mk(20000)\npca = PCA(n_components=k).fit(Xu)\nbud = [20, 50, 100, 200, 500, 1000, 2000, 5000]\nra, rb = [], []\nfor n in bud:\n    a = []\n    for s in range(15):\n        X, y = mk(n)\n        a.append((LogisticRegression(max_iter=1000).fit(X, y).score(Xt, yt), LogisticRegression(max_iter=1000).fit(pca.transform(X), y).score(pca.transform(Xt), yt)))\n    m = np.mean(a, axis=0)\n    ra.append(float(m[0]))\n    rb.append(float(m[1]))\nprint(\"label | fitur mentah | fitur pra latih\")\nfor n, x, y_ in zip(bud, ra, rb):\n    print(n, round(x, 3), round(y_, 3))\nfor tgt in [0.85, 0.9]:\n    f = lambda c: next((n for n, a in zip(bud, c) if a >= tgt), None)\n    print(\"label minimal untuk akurasi\", tgt, \"mentah\", f(ra), \"pra latih\", f(rb))"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan dua belas bulan dengan empat fungsi pelabelan. Mulai bulan ketujuh fungsi ketiga rusak: akurasinya turun ke setengah dan cakupannya naik. Kode mencatat cakupan, kecocokan fungsi ketiga dengan tiga fungsi lain, dan menandai bulan bila kecocokan turun lebih dari lima poin persen dari dasar tiga bulan pertama."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\n\ndef buat_lf(r, y, cov, acc):\n    n = len(y)\n    ada = r.random(n) < cov\n    benar = r.random(n) < acc\n    out = np.where(benar, y, 1 - y).astype(float)\n    out[~ada] = np.nan\n    return out\n\nr = np.random.default_rng(54)\nn = 3000\nspec = [(0.6, 0.85), (0.4, 0.75), (0.5, 0.7), (0.5, 0.8)]\nprint(\"dua belas bulan, tiga ribu butir per bulan, empat fungsi pelabelan, fungsi ketiga rusak mulai bulan ketujuh (akurasi turun ke setengah dan cakupan naik)\")\nprint(\"bulan | cakupan tiap fungsi | kesepakatan fungsi ketiga dengan yang lain | kesepakatan dasar | ditandai\")\ndasar = []\nfor b in range(12):\n    y = (r.random(n) < 0.5).astype(int)\n    L = []\n    for i, (c, a) in enumerate(spec):\n        if i == 2 and b >= 6:\n            c, a = 0.8, 0.5\n        L.append(buat_lf(r, y, c, a))\n    L = np.array(L).T\n    cov = np.round((~np.isnan(L)).mean(axis=0), 2).tolist()\n    ag = []\n    for j in (0, 1, 3):\n        m = ~np.isnan(L[:, 2]) & ~np.isnan(L[:, j])\n        ag.append(float((L[m, 2] == L[m, j]).mean()))\n    a3 = float(np.mean(ag))\n    if b < 3:\n        dasar.append(a3)\n    ref = float(np.mean(dasar))\n    print(b + 1, cov, round(a3, 3), round(ref, 3), ref - a3 > 0.05)"
+          }
+        ]
+      }
+    }
+  ],
+  "video": {
+    "needed": false,
+    "kind": "none",
+    "reason": "Isi modul berupa konsep dan kode yang cukup jelas dalam teks.",
+    "brief": []
+  },
+  "references": [
+    {
+      "book": "Designing Machine Learning Systems (Chip Huyen)",
+      "chapters": "bab 3"
+    }
+  ]
+}

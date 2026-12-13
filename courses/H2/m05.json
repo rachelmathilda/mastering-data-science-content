@@ -1,0 +1,1735 @@
+{
+  "schema_version": 2,
+  "course_id": "H2",
+  "module_no": 5,
+  "title": "ETL untuk ML",
+  "estimated_minutes": 105,
+  "learning_outcomes": [
+    "Membangun transformasi yang diaudit, muat idempoten, dan muat inkremental",
+    "Menerapkan validasi dua tingkat, penghapusan duplikat, statistik tersimpan, dan pembagian per grup",
+    "Mengorkestrasi tugas, mengatur percobaan ulang, menguji transformasi dengan sifat, dan memantau jumlah baris"
+  ],
+  "lesson_count": 3,
+  "exercise_count": 12,
+  "practice_preview": {
+    "lesson_id": "H2-05-1",
+    "exercise_id": "H2-05-1-ex4",
+    "level_label": "Tantangan",
+    "code_preview": "def pisah_karantina(rows, kolom_wajib):\n    ..."
+  },
+  "lessons": [
+    {
+      "lesson_id": "H2-05-1",
+      "title": "Dasar ETL: transformasi, idempotensi, dan muat inkremental",
+      "estimated_minutes": 35,
+      "read_minutes": 8,
+      "objectives": [
+        "Menghitung berapa baris dibuang pada tiap langkah transformasi dan alasannya",
+        "Menunjukkan beda muat tambah dengan upsert dan peran transaksi",
+        "Mengukur baris yang terlewat oleh watermark polos dan biaya baca tiap strategi",
+        "Mengarantina baris yang tidak cocok skema tanpa menghentikan seluruh batch"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Apa itu ETL",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Apa itu ETL\n\nETL singkatan dari extract, transform, load: mengambil data dari sumber, mengubahnya ke bentuk yang berguna, dan memuatnya ke tujuan. Bagi ML, tujuannya biasanya tabel fitur atau data latih. Tiga langkah itu tampak sederhana, tetapi hampir semua kerusakan data diam diam terjadi di sini, karena pipeline yang gagal pelan pelan lebih berbahaya daripada yang gagal keras."
+            },
+            {
+              "type": "text",
+              "markdown": "## Transformasi yang dapat diaudit\n\nTransformasi yang baik tidak hanya menghasilkan data bersih, tetapi juga mencatat berapa baris hilang di tiap langkah dan mengapa. Catatan itu membuat kita bisa membedakan data yang memang rusak dari pipeline yang salah membuang. Kita mulai dengan contoh data transaksi mentah yang berantakan."
+            },
+            {
+              "type": "code_example",
+              "filename": "transformasi_audit.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(1)\nn = 10000\nkota_asli = [\"Jakarta\", \"Bandung\", \"Surabaya\", \"Medan\"]\ndef acak_kota():\n    k = kota_asli[int(r.integers(0, 4))]\n    if k == \"Jakarta\" and r.random() < 0.1:\n        return \" jkt \"\n    m = r.random()\n    if m < 0.2:\n        return k.upper()\n    if m < 0.35:\n        return \" \" + k.lower() + \"  \"\n    return k\ndef acak_jumlah(v):\n    m = r.random()\n    if m < 0.05:\n        return \"\"\n    if m < 0.07:\n        return \"0\"\n    if m < 0.65:\n        return str(v)\n    s = \"{:,}\".format(v).replace(\",\", \".\")\n    return s if m < 0.9 else \"Rp \" + s\nmentah = []\nfor i in range(n):\n    v = int(r.integers(10, 500)) * 1000\n    u = str(int(r.integers(18, 70))) if r.random() < 0.9 else (\"N/A\" if r.random() < 0.5 else \"\")\n    mentah.append({\"id\": i, \"jumlah\": acak_jumlah(v), \"kota\": acak_kota(), \"umur\": u})\nfor _ in range(300):\n    mentah.append(dict(mentah[int(r.integers(0, n))]))\nprint(\"mentah\", len(mentah), \"kota berbeda\", len({m[\"kota\"] for m in mentah}))\ndef angka(s):\n    s = s.replace(\"Rp\", \"\").replace(\".\", \"\").strip()\n    return int(s) if s.isdigit() else None\nhasil = []\nhitung = {\"id ganda\": 0, \"jumlah kosong\": 0, \"jumlah tidak positif\": 0}\nlihat = set()\nfor m in mentah:\n    if m[\"id\"] in lihat:\n        hitung[\"id ganda\"] += 1\n        continue\n    lihat.add(m[\"id\"])\n    j = angka(m[\"jumlah\"])\n    if j is None:\n        hitung[\"jumlah kosong\"] += 1\n        continue\n    if j <= 0:\n        hitung[\"jumlah tidak positif\"] += 1\n        continue\n    k = \" \".join(m[\"kota\"].lower().split())\n    k = \"jakarta\" if k == \"jkt\" else k\n    u = int(m[\"umur\"]) if m[\"umur\"].isdigit() else None\n    hasil.append({\"id\": m[\"id\"], \"jumlah\": j, \"kota\": k.title(), \"umur\": u})\nprint(\"dibuang per alasan\", hitung)\nprint(\"bersih\", len(hasil), \"kota berbeda\", len({h[\"kota\"] for h in hasil}))\nprint(\"umur kosong dipertahankan\", sum(1 for h in hasil if h[\"umur\"] is None))\nprint(\"bagian dibuang\", round(1 - len(hasil) / len(mentah), 3))",
+              "expected_output_note": "mentah 10300 kota berbeda 13\ndibuang per alasan {'id ganda': 300, 'jumlah kosong': 489, 'jumlah tidak positif': 177}\nbersih 9334 kota berbeda 4\numur kosong dipertahankan 956\nbagian dibuang 0.094",
+              "explanation": "Kode membuat sepuluh ribu catatan transaksi mentah dengan format jumlah yang bercampur, nama kota berbeda tulisan, umur kosong, dan tiga ratus id ganda. Pipeline mengurai jumlah, membuang id ganda, jumlah kosong, dan jumlah tidak positif, menormalkan kota, lalu mencatat jumlah baris yang dibuang per alasan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca audit\n\nData mentah berisi sepuluh ribu tiga ratus baris dengan tiga belas tulisan kota yang berbeda. Setelah dibersihkan tersisa sembilan ribu tiga ratus tiga puluh empat baris dengan empat kota. Alasan pembuangan tercatat: tiga ratus id ganda, empat ratus delapan puluh sembilan jumlah kosong, dan seratus tujuh puluh tujuh jumlah tidak positif. Totalnya sekitar sembilan koma empat persen baris."
+            },
+            {
+              "type": "text",
+              "markdown": "## Keputusan yang tersembunyi\n\nSetiap pembuangan adalah keputusan. Umur yang kosong dipertahankan pada sembilan ratus lima puluh enam baris karena umur bukan syarat, sedangkan jumlah yang kosong dibuang. Bila keputusannya salah, misalnya jumlah nol sebenarnya sah, model akan belajar dari data yang bias. Karena itu aturan pembuangan ditulis eksplisit dan jumlahnya dilaporkan, bukan disembunyikan dalam satu kueri."
+            },
+            {
+              "type": "text",
+              "markdown": "## Idempotensi pada muat\n\nPipeline pasti dijalankan ulang: karena gagal, karena jadwal bertabrakan, atau karena seseorang menekan tombol dua kali. Muat yang idempoten memberi hasil yang sama untuk satu kali maupun banyak kali jalan. Tanpa itu, setiap jalan ulang menggandakan data."
+            },
+            {
+              "type": "code_example",
+              "filename": "muat_idempoten.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nbatch = [(i, i * 10) for i in range(1000)]\ndb = sqlite3.connect(\":memory:\")\ndb.execute(\"create table tambah(id integer, nilai integer)\")\ndb.execute(\"create table upsert(id integer primary key, nilai integer)\")\ndef muat_tambah():\n    db.executemany(\"insert into tambah values (?,?)\", batch)\ndef muat_upsert():\n    db.executemany(\"insert or replace into upsert values (?,?)\", batch)\ndef n(t):\n    return db.execute(\"select count(*) from \" + t).fetchone()[0]\nfor jalan in (1, 2):\n    muat_tambah()\n    muat_upsert()\n    print(\"jalan\", jalan, \"baris tambah\", n(\"tambah\"), \"baris upsert\", n(\"upsert\"))\ndb.execute(\"create table a(id integer primary key, nilai integer)\")\ndb.execute(\"create table b(id integer primary key, nilai integer)\")\ndef muat_gagal(tabel, transaksi):\n    try:\n        if transaksi:\n            db.execute(\"begin\")\n        for i, (k, v) in enumerate(batch):\n            if i == 600:\n                raise RuntimeError(\"putus\")\n            db.execute(\"insert into \" + tabel + \" values (?,?)\", (k, v))\n        if transaksi:\n            db.execute(\"commit\")\n    except RuntimeError:\n        if transaksi:\n            db.execute(\"rollback\")\ndb.isolation_level = None\nmuat_gagal(\"a\", False)\nmuat_gagal(\"b\", True)\nprint(\"setelah gagal tengah jalan: tanpa transaksi\", n(\"a\"), \"dengan transaksi\", n(\"b\"))\ndb.execute(\"insert or replace into a select * from upsert\")\nprint(\"setelah diulang dengan upsert tanpa transaksi\", n(\"a\"))",
+              "expected_output_note": "jalan 1 baris tambah 1000 baris upsert 1000\njalan 2 baris tambah 2000 baris upsert 1000\nsetelah gagal tengah jalan: tanpa transaksi 600 dengan transaksi 0\nsetelah diulang dengan upsert tanpa transaksi 1000",
+              "explanation": "Kode memuat seribu baris dua kali ke tabel tanpa kunci dan ke tabel dengan kunci utama memakai sisip atau ganti. Lalu kode mensimulasikan pemutusan di tengah muat, dengan dan tanpa transaksi, dan menjalankan ulang dengan upsert."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang terjadi bila muat dengan penambahan polos dijalankan dua kali?",
+            "options": [
+              "Data tergandakan menjadi dua kali lipat",
+              "Data tetap sama"
+            ],
+            "answer_index": 0,
+            "explanation": "Tabel tanpa kunci berisi dua ribu baris setelah jalan kedua.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca muat berulang",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca muat berulang\n\nPada jalan pertama kedua tabel berisi seribu baris. Pada jalan kedua tabel tanpa kunci berisi dua ribu baris, sedangkan tabel upsert tetap seribu. Muat tambah menggandakan data setiap kali dijalankan, upsert tidak."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pemutusan\n\nSaat muat terputus pada baris keenam ratus, tabel tanpa transaksi menyisakan enam ratus baris setengah jadi, sedangkan transaksi membatalkan semuanya dan menyisakan nol baris. Menjalankan ulang dengan upsert melengkapi tabel pertama menjadi seribu baris tepat. Transaksi dan upsert saling melengkapi: yang satu mencegah keadaan setengah jadi, yang lain membuat pengulangan aman."
+            },
+            {
+              "type": "text",
+              "markdown": "## Muat inkremental\n\nMemuat ulang seluruh sumber setiap kali menyia nyiakan pekerjaan. Muat inkremental hanya membaca baris yang baru atau berubah sejak jalan terakhir, biasanya memakai watermark: nilai waktu terbesar yang sudah dimuat. Cara ini efisien, tetapi menyimpan asumsi bahwa baris baru selalu bertanda waktu lebih besar."
+            },
+            {
+              "type": "code_example",
+              "filename": "watermark.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nhari = 30\nbaru = 1000\ntelat = 30\nrows = []\nnid = 0\nfor d in range(hari):\n    for _ in range(baru):\n        rows.append((nid, d, d))\n        nid += 1\n    if d >= 2:\n        for j in range(telat):\n            rows.append((nid, d - 1 - (j % 2), d))\n            nid += 1\nts = np.array([r_[1] for r_ in rows])\nmasuk = np.array([r_[2] for r_ in rows])\nidn = np.array([r_[0] for r_ in rows])\ndef jalankan(lookback, penuh=False):\n    wm = -1\n    dimuat = set()\n    dibaca = 0\n    for d in range(hari):\n        tampak = masuk <= d\n        if penuh:\n            pilih = tampak\n        else:\n            pilih = tampak & (ts > wm - lookback)\n        dibaca += int(pilih.sum())\n        dimuat.update(idn[pilih].tolist())\n        if pilih.any():\n            wm = max(wm, int(ts[pilih].max()))\n    return len(dimuat), dibaca\ntotal = len(rows)\nprint(\"baris di sumber\", total, \"terlambat\", total - hari * baru)\nfor nama, kw in [(\"watermark polos\", dict(lookback=0)), (\"watermark dengan mundur dua hari\", dict(lookback=2)), (\"muat ulang penuh tiap hari\", dict(lookback=0, penuh=True))]:\n    dm, db_ = jalankan(**kw)\n    print(nama, \"| dimuat\", dm, \"| terlewat\", total - dm, \"| baris dibaca\", db_)",
+              "expected_output_note": "baris di sumber 30840 terlambat 840\nwatermark polos | dimuat 30000 | terlewat 840 | baris dibaca 30000\nwatermark dengan mundur dua hari | dimuat 30840 | terlewat 0 | baris dibaca 88245\nmuat ulang penuh tiap hari | dimuat 30840 | terlewat 0 | baris dibaca 477180",
+              "explanation": "Kode mensimulasikan tiga puluh hari. Tiap hari tiba seribu baris baru, dan mulai hari ketiga tiba tiga puluh baris terlambat yang bertanda waktu satu atau dua hari lalu. Tiga strategi dibandingkan: watermark polos, watermark dengan mundur dua hari ditambah upsert, dan muat ulang penuh tiap hari."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca strategi\n\nSumber akhirnya berisi tiga puluh ribu delapan ratus empat puluh baris, delapan ratus empat puluh di antaranya terlambat. Watermark polos hanya memuat tiga puluh ribu dan melewatkan semua delapan ratus empat puluh baris terlambat tanpa pesan galat. Watermark dengan mundur dua hari memuat semuanya dengan sekitar delapan puluh delapan ribu baris dibaca. Muat ulang penuh juga lengkap tetapi membaca sekitar empat ratus tujuh puluh tujuh ribu baris."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pelajaran dari watermark\n\nMundur beberapa hari dan memakai upsert murah: biaya bacanya sekitar lima koma empat kali lebih kecil dari muat ulang penuh dan tidak ada baris terlewat. Lebar mundur dipilih dari keterlambatan terukur, seperti persentil tinggi jeda kedatangan, bukan tebakan. Karena upsert idempoten, membaca baris yang sama dua kali tidak menimbulkan duplikat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Perubahan skema sumber\n\nSumber data berubah tanpa memberi tahu: kolom diganti nama, tipe berubah, nilai baru muncul. Pipeline yang ketat berhenti seluruhnya pada kesalahan pertama. Pipeline yang toleran mengarantina baris bermasalah dan memuat sisanya, dengan hitungan yang dilaporkan."
+            },
+            {
+              "type": "code_example",
+              "filename": "karantina.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(4)\ndef hari_data(d):\n    out = []\n    for i in range(1000):\n        rec = {\"id\": d * 1000 + i, \"jumlah\": int(r.integers(10, 500)) * 1000}\n        if d >= 2:\n            rec[\"nilai_baru\"] = rec.pop(\"jumlah\")\n        if d >= 3 and r.random() < 0.02:\n            rec[\"nilai_baru\"] = \"n/a\"\n        out.append(rec)\n    return out\ndef kuat(batch):\n    muat = []\n    for rec in batch:\n        muat.append({\"id\": rec[\"id\"], \"jumlah\": int(rec[\"jumlah\"])})\n    return muat\ndef toleran(batch):\n    muat = []\n    karantina = {}\n    dipetakan = 0\n    for rec in batch:\n        if \"jumlah\" in rec:\n            v = rec[\"jumlah\"]\n        elif \"nilai_baru\" in rec:\n            v = rec[\"nilai_baru\"]\n            dipetakan += 1\n        else:\n            karantina[\"kolom hilang\"] = karantina.get(\"kolom hilang\", 0) + 1\n            continue\n        if isinstance(v, int):\n            muat.append({\"id\": rec[\"id\"], \"jumlah\": v})\n        else:\n            karantina[\"tipe salah\"] = karantina.get(\"tipe salah\", 0) + 1\n    return muat, karantina, dipetakan\nprint(\"hari | ketat | toleran dimuat | karantina\")\nfor d in range(5):\n    b = hari_data(d)\n    try:\n        k = len(kuat(b))\n        kt = \"ok \" + str(k)\n    except KeyError:\n        kt = \"gagal total\"\n    m, q, dp = toleran(b)\n    print(d, kt, len(m), \"dipetakan dari nama baru\", dp, \"karantina\", q)",
+              "expected_output_note": "hari | ketat | toleran dimuat | karantina\n0 ok 1000 1000 dipetakan dari nama baru 0 karantina {}\n1 ok 1000 1000 dipetakan dari nama baru 0 karantina {}\n2 gagal total 1000 dipetakan dari nama baru 1000 karantina {}\n3 gagal total 977 dipetakan dari nama baru 1000 karantina {'tipe salah': 23}\n4 gagal total 976 dipetakan dari nama baru 1000 karantina {'tipe salah': 24}",
+              "explanation": "Kode mensimulasikan lima hari dengan seribu catatan per hari. Pada hari ketiga kolom jumlah berganti nama menjadi nilai baru, dan mulai hari keempat sekitar dua persen nilai berisi teks. Pipeline ketat dibandingkan dengan pipeline toleran yang memetakan nama baru dan mengarantina tipe salah."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa gunanya transaksi pada muat?",
+            "options": [
+              "Mempercepat muat",
+              "Mencegah keadaan setengah jadi saat muat terputus"
+            ],
+            "answer_index": 1,
+            "explanation": "Tanpa transaksi tersisa enam ratus baris, dengan transaksi nol.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca karantina",
+          "read_minutes": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca karantina\n\nPipeline ketat berhasil pada dua hari pertama, lalu gagal total mulai hari ketiga karena kolom hilang. Pipeline toleran memetakan nama baru pada seribu catatan hari ketiga dan memuat semuanya. Pada hari keempat ia memuat sembilan ratus tujuh puluh tujuh catatan dan mengarantina dua puluh tiga karena tipe salah, lalu sembilan ratus tujuh puluh enam dan dua puluh empat pada hari kelima."
+            },
+            {
+              "type": "text",
+              "markdown": "## Toleran tidak berarti diam\n\nPemetaan nama baru terjadi diam diam bila tidak dilaporkan, dan itu berbahaya karena kolom baru mungkin memiliki arti atau satuan berbeda. Pipeline toleran yang baik mencatat jumlah pemetaan dan karantina, menyimpan baris karantina untuk diperiksa, dan memberi peringatan bila bagian karantina melewati batas."
+            },
+            {
+              "type": "text",
+              "markdown": "## Urutan yang aman\n\nDalam satu pekerjaan muat, urutan langkahnya penting. Baca sumber, tulis hasil ke tabel sementara, validasi tabel sementara itu, baru tukar ke tabel tujuan dalam satu transaksi. Dengan begitu pembaca tidak pernah melihat hasil setengah jadi, dan validasi yang gagal tidak merusak tabel yang sedang dipakai model. Pola ini sering disebut penulisan bertahap dan murah diterapkan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memilih lebar mundur\n\nLebar mundur pada watermark adalah angka yang bisa diukur. Catat selisih antara waktu baris bertanda dan waktu baris benar benar tiba di sumber, lihat persentil tinggi selisih itu, lalu pilih lebar mundur sedikit di atasnya. Terlalu sempit melewatkan baris, terlalu lebar menambah biaya baca. Karena upsert aman diulang, kesalahan ke arah terlalu lebar lebih murah daripada kesalahan ke arah terlalu sempit."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi, aturan pembuangan dan jumlah kesalahan dipilih untuk contoh, simulasi muat memakai basis dalam memori dengan satu penulis, dan keterlambatan pada simulasi watermark dibuat dengan rentang yang diketahui."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: membuang baris tanpa mencatat alasannya; memuat dengan penambahan polos yang tidak aman diulang; memakai watermark polos pada sumber dengan data terlambat; dan memetakan perubahan skema diam diam tanpa laporan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nTransformasi diaudit per alasan pembuangan. Muat dibuat idempoten dengan upsert dan transaksi. Watermark diberi mundur agar baris terlambat tidak lolos. Baris yang tidak cocok skema dikarantina dan dilaporkan."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa watermark polos melewatkan delapan ratus empat puluh baris?",
+            "options": [
+              "Baris terlambat bertanda waktu di bawah watermark",
+              "Baris itu rusak"
+            ],
+            "answer_index": 0,
+            "explanation": "Pembacaan hanya mengambil baris dengan waktu lebih besar dari watermark.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H2-05-1-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `bagian_dibuang(masuk, keluar)` yang mengembalikan bagian baris yang dibuang, dibulatkan tiga desimal, dan `None` bila `masuk` nol.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def bagian_dibuang(masuk, keluar):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bagian_dibuang(100, 90)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagian_dibuang(100, 90) == 0.1"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bagian_dibuang(0, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagian_dibuang(0, 0) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bagian_dibuang(10, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagian_dibuang(10, 10) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "bagian_dibuang(4, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagian_dibuang(4, 1) == 0.75"
+              }
+            ]
+          },
+          "hint": "Bagi selisih masuk dan keluar dengan masuk.",
+          "solution": "def bagian_dibuang(masuk, keluar):\n    if masuk == 0:\n        return None\n    return round((masuk - keluar) / masuk, 3)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-05-1-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `upsert(tabel, baris, kunci)` yang mengembalikan kamus baru berisi isi `tabel` ditambah tiap kamus pada `baris` berdasarkan nilai `kunci`.",
+          "note": "Baris dengan kunci yang sama menimpa. `tabel` asli tidak boleh berubah.",
+          "filename": "solution.py",
+          "starter_code": "def upsert(tabel, baris, kunci):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "assert",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "t = upsert({}, [{\"id\": 1, \"v\": 1}], \"id\")\nassert t == {1: {\"id\": 1, \"v\": 1}}"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "upsert(t, [{\"id\": 1, \"v\": 1}], \"id\")",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert upsert(t, [{\"id\": 1, \"v\": 1}], \"id\") == t"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "upsert(t, [{\"id\": 1, \"v\": 2}, {\"id\": 2, \"v\": ...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert upsert(t, [{\"id\": 1, \"v\": 2}, {\"id\": 2, \"v\": 3}], \"id\") == {1: {\"id\": 1, \"v\": 2}, 2: {\"id\": 2, \"v\": 3}}"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "assert",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert t == {1: {\"id\": 1, \"v\": 1}}"
+              }
+            ]
+          },
+          "hint": "Salin kamus dulu lalu isi dengan baris.",
+          "solution": "def upsert(tabel, baris, kunci):\n    hasil = dict(tabel)\n    for b in baris:\n        hasil[b[kunci]] = b\n    return hasil",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-05-1-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `ambil_baru(rows, watermark, lookback)` yang mengembalikan baris dengan `r[\"t\"]` lebih besar dari `watermark - lookback`, dengan urutan asli.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def ambil_baru(rows, watermark, lookback):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "ambil_baru(rows, 5, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "rows = [{\"t\": 1}, {\"t\": 5}, {\"t\": 9}]\nassert ambil_baru(rows, 5, 0) == [{\"t\": 9}]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "ambil_baru(rows, 5, 4)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambil_baru(rows, 5, 4) == [{\"t\": 5}, {\"t\": 9}]"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "ambil_baru([], 5, 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambil_baru([], 5, 2) == []"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "ambil_baru(rows, 9, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambil_baru(rows, 9, 0) == []"
+              }
+            ]
+          },
+          "hint": "Pakai perbandingan lebih besar tegas terhadap watermark dikurangi lookback.",
+          "solution": "def ambil_baru(rows, watermark, lookback):\n    return [r for r in rows if r[\"t\"] > watermark - lookback]",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-05-1-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `pisah_karantina(rows, kolom_wajib)` yang mengembalikan pasangan `(bersih, karantina)`.",
+          "note": "Baris masuk karantina bila ada kolom wajib yang tidak ada atau bernilai `None`. Nilai nol dan teks kosong tetap dianggap ada. Urutan asli dipertahankan.",
+          "filename": "solution.py",
+          "starter_code": "def pisah_karantina(rows, kolom_wajib):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "assert",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "b, k = pisah_karantina([{\"a\": 1, \"b\": 2}, {\"a\": None, \"b\": 2}, {\"b\": 3}], [\"a\", \"b\"])\nassert b == [{\"a\": 1, \"b\": 2}]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "assert",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert k == [{\"a\": None, \"b\": 2}, {\"b\": 3}]"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "pisah_karantina([], [\"a\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pisah_karantina([], [\"a\"]) == ([], [])"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "pisah_karantina([{\"a\": 0}], [\"a\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pisah_karantina([{\"a\": 0}], [\"a\"]) == ([{\"a\": 0}], [])"
+              }
+            ]
+          },
+          "hint": "Pakai get supaya kolom yang hilang sama dengan None.",
+          "solution": "def pisah_karantina(rows, kolom_wajib):\n    bersih = []\n    karantina = []\n    for r in rows:\n        if all(r.get(k) is not None for k in kolom_wajib):\n            bersih.append(r)\n        else:\n            karantina.append(r)\n    return bersih, karantina",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang terjadi bila muat dengan penambahan polos dijalankan dua kali?",
+          "code": null,
+          "options": [
+            {
+              "label": "Data tergandakan menjadi dua kali lipat",
+              "description": ""
+            },
+            {
+              "label": "Data tetap sama",
+              "description": ""
+            },
+            {
+              "label": "Muat gagal",
+              "description": ""
+            },
+            {
+              "label": "Data hilang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Dua kali jalan.",
+          "explanation": "Tabel tanpa kunci berisi dua ribu baris setelah jalan kedua."
+        },
+        {
+          "q": "Apa gunanya transaksi pada muat?",
+          "code": null,
+          "options": [
+            {
+              "label": "Mencegah keadaan setengah jadi saat muat terputus",
+              "description": ""
+            },
+            {
+              "label": "Mempercepat muat",
+              "description": ""
+            },
+            {
+              "label": "Menghapus duplikat",
+              "description": ""
+            },
+            {
+              "label": "Mengubah skema",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Setengah jadi.",
+          "explanation": "Tanpa transaksi tersisa enam ratus baris, dengan transaksi nol."
+        },
+        {
+          "q": "Mengapa watermark polos melewatkan delapan ratus empat puluh baris?",
+          "code": null,
+          "options": [
+            {
+              "label": "Baris terlambat bertanda waktu di bawah watermark",
+              "description": ""
+            },
+            {
+              "label": "Baris itu rusak",
+              "description": ""
+            },
+            {
+              "label": "Basis menolaknya",
+              "description": ""
+            },
+            {
+              "label": "Jadwal salah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Terlambat.",
+          "explanation": "Pembacaan hanya mengambil baris dengan waktu lebih besar dari watermark."
+        },
+        {
+          "q": "Berapa kali lebih murah muat dengan mundur dua hari dibanding muat ulang penuh pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar lima koma empat kali",
+              "description": ""
+            },
+            {
+              "label": "Sama",
+              "description": ""
+            },
+            {
+              "label": "Dua kali",
+              "description": ""
+            },
+            {
+              "label": "Seratus kali",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Perbandingan baris dibaca.",
+          "explanation": "Sekitar delapan puluh delapan ribu lawan empat ratus tujuh puluh tujuh ribu baris dibaca."
+        },
+        {
+          "q": "Apa yang harus menyertai pipeline toleran?",
+          "code": null,
+          "options": [
+            {
+              "label": "Laporan jumlah pemetaan dan karantina",
+              "description": ""
+            },
+            {
+              "label": "Penghapusan baris karantina",
+              "description": ""
+            },
+            {
+              "label": "Pengabaian skema",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Jangan diam.",
+          "explanation": "Pemetaan diam diam bisa menyembunyikan perubahan arti kolom."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Membuang baris tanpa mencatat alasan dan jumlahnya. Lebih baik: Hitung dan laporkan pembuangan per alasan di setiap langkah.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Membuang baris tanpa mencatat alasan dan jumlahnya.",
+          "fix": "Hitung dan laporkan pembuangan per alasan di setiap langkah."
+        },
+        {
+          "mistake": "Memuat dengan penambahan polos yang tidak aman diulang.",
+          "fix": "Pakai upsert pada kunci dan bungkus muat dalam transaksi."
+        },
+        {
+          "mistake": "Memakai watermark polos pada sumber yang menerima data terlambat.",
+          "fix": "Mundur sesuai keterlambatan terukur dan muat dengan upsert."
+        }
+      ],
+      "summary": [
+        "Catat pembuangan baris per alasan di setiap langkah transformasi.",
+        "Upsert dan transaksi membuat muat aman diulang dan tidak setengah jadi.",
+        "Watermark diberi mundur dan dipasangkan dengan upsert agar baris terlambat tidak terlewat.",
+        "Karantina dan laporkan baris yang tidak cocok skema alih alih menghentikan seluruh batch."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Dasar ETL: transformasi, idempotensi, dan muat inkremental"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat sepuluh ribu catatan transaksi mentah dengan format jumlah yang bercampur, nama kota berbeda tulisan, umur kosong, dan tiga ratus id ganda. Pipeline mengurai jumlah, membuang id ganda, jumlah kosong, dan jumlah tidak positif, menormalkan kota, lalu mencatat jumlah baris yang dibuang per alasan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(1)\nn = 10000\nkota_asli = [\"Jakarta\", \"Bandung\", \"Surabaya\", \"Medan\"]\ndef acak_kota():\n    k = kota_asli[int(r.integers(0, 4))]\n    if k == \"Jakarta\" and r.random() < 0.1:\n        return \" jkt \"\n    m = r.random()\n    if m < 0.2:\n        return k.upper()\n    if m < 0.35:\n        return \" \" + k.lower() + \"  \"\n    return k\ndef acak_jumlah(v):\n    m = r.random()\n    if m < 0.05:\n        return \"\"\n    if m < 0.07:\n        return \"0\"\n    if m < 0.65:\n        return str(v)\n    s = \"{:,}\".format(v).replace(\",\", \".\")\n    return s if m < 0.9 else \"Rp \" + s\nmentah = []\nfor i in range(n):\n    v = int(r.integers(10, 500)) * 1000\n    u = str(int(r.integers(18, 70))) if r.random() < 0.9 else (\"N/A\" if r.random() < 0.5 else \"\")\n    mentah.append({\"id\": i, \"jumlah\": acak_jumlah(v), \"kota\": acak_kota(), \"umur\": u})\nfor _ in range(300):\n    mentah.append(dict(mentah[int(r.integers(0, n))]))\nprint(\"mentah\", len(mentah), \"kota berbeda\", len({m[\"kota\"] for m in mentah}))\ndef angka(s):\n    s = s.replace(\"Rp\", \"\").replace(\".\", \"\").strip()\n    return int(s) if s.isdigit() else None\nhasil = []\nhitung = {\"id ganda\": 0, \"jumlah kosong\": 0, \"jumlah tidak positif\": 0}\nlihat = set()\nfor m in mentah:\n    if m[\"id\"] in lihat:\n        hitung[\"id ganda\"] += 1\n        continue\n    lihat.add(m[\"id\"])\n    j = angka(m[\"jumlah\"])\n    if j is None:\n        hitung[\"jumlah kosong\"] += 1\n        continue\n    if j <= 0:\n        hitung[\"jumlah tidak positif\"] += 1\n        continue\n    k = \" \".join(m[\"kota\"].lower().split())\n    k = \"jakarta\" if k == \"jkt\" else k\n    u = int(m[\"umur\"]) if m[\"umur\"].isdigit() else None\n    hasil.append({\"id\": m[\"id\"], \"jumlah\": j, \"kota\": k.title(), \"umur\": u})\nprint(\"dibuang per alasan\", hitung)\nprint(\"bersih\", len(hasil), \"kota berbeda\", len({h[\"kota\"] for h in hasil}))\nprint(\"umur kosong dipertahankan\", sum(1 for h in hasil if h[\"umur\"] is None))\nprint(\"bagian dibuang\", round(1 - len(hasil) / len(mentah), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode memuat seribu baris dua kali ke tabel tanpa kunci dan ke tabel dengan kunci utama memakai sisip atau ganti. Lalu kode mensimulasikan pemutusan di tengah muat, dengan dan tanpa transaksi, dan menjalankan ulang dengan upsert."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nbatch = [(i, i * 10) for i in range(1000)]\ndb = sqlite3.connect(\":memory:\")\ndb.execute(\"create table tambah(id integer, nilai integer)\")\ndb.execute(\"create table upsert(id integer primary key, nilai integer)\")\ndef muat_tambah():\n    db.executemany(\"insert into tambah values (?,?)\", batch)\ndef muat_upsert():\n    db.executemany(\"insert or replace into upsert values (?,?)\", batch)\ndef n(t):\n    return db.execute(\"select count(*) from \" + t).fetchone()[0]\nfor jalan in (1, 2):\n    muat_tambah()\n    muat_upsert()\n    print(\"jalan\", jalan, \"baris tambah\", n(\"tambah\"), \"baris upsert\", n(\"upsert\"))\ndb.execute(\"create table a(id integer primary key, nilai integer)\")\ndb.execute(\"create table b(id integer primary key, nilai integer)\")\ndef muat_gagal(tabel, transaksi):\n    try:\n        if transaksi:\n            db.execute(\"begin\")\n        for i, (k, v) in enumerate(batch):\n            if i == 600:\n                raise RuntimeError(\"putus\")\n            db.execute(\"insert into \" + tabel + \" values (?,?)\", (k, v))\n        if transaksi:\n            db.execute(\"commit\")\n    except RuntimeError:\n        if transaksi:\n            db.execute(\"rollback\")\ndb.isolation_level = None\nmuat_gagal(\"a\", False)\nmuat_gagal(\"b\", True)\nprint(\"setelah gagal tengah jalan: tanpa transaksi\", n(\"a\"), \"dengan transaksi\", n(\"b\"))\ndb.execute(\"insert or replace into a select * from upsert\")\nprint(\"setelah diulang dengan upsert tanpa transaksi\", n(\"a\"))"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan tiga puluh hari. Tiap hari tiba seribu baris baru, dan mulai hari ketiga tiba tiga puluh baris terlambat yang bertanda waktu satu atau dua hari lalu. Tiga strategi dibandingkan: watermark polos, watermark dengan mundur dua hari ditambah upsert, dan muat ulang penuh tiap hari."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nhari = 30\nbaru = 1000\ntelat = 30\nrows = []\nnid = 0\nfor d in range(hari):\n    for _ in range(baru):\n        rows.append((nid, d, d))\n        nid += 1\n    if d >= 2:\n        for j in range(telat):\n            rows.append((nid, d - 1 - (j % 2), d))\n            nid += 1\nts = np.array([r_[1] for r_ in rows])\nmasuk = np.array([r_[2] for r_ in rows])\nidn = np.array([r_[0] for r_ in rows])\ndef jalankan(lookback, penuh=False):\n    wm = -1\n    dimuat = set()\n    dibaca = 0\n    for d in range(hari):\n        tampak = masuk <= d\n        if penuh:\n            pilih = tampak\n        else:\n            pilih = tampak & (ts > wm - lookback)\n        dibaca += int(pilih.sum())\n        dimuat.update(idn[pilih].tolist())\n        if pilih.any():\n            wm = max(wm, int(ts[pilih].max()))\n    return len(dimuat), dibaca\ntotal = len(rows)\nprint(\"baris di sumber\", total, \"terlambat\", total - hari * baru)\nfor nama, kw in [(\"watermark polos\", dict(lookback=0)), (\"watermark dengan mundur dua hari\", dict(lookback=2)), (\"muat ulang penuh tiap hari\", dict(lookback=0, penuh=True))]:\n    dm, db_ = jalankan(**kw)\n    print(nama, \"| dimuat\", dm, \"| terlewat\", total - dm, \"| baris dibaca\", db_)"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan lima hari dengan seribu catatan per hari. Pada hari ketiga kolom jumlah berganti nama menjadi nilai baru, dan mulai hari keempat sekitar dua persen nilai berisi teks. Pipeline ketat dibandingkan dengan pipeline toleran yang memetakan nama baru dan mengarantina tipe salah."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(4)\ndef hari_data(d):\n    out = []\n    for i in range(1000):\n        rec = {\"id\": d * 1000 + i, \"jumlah\": int(r.integers(10, 500)) * 1000}\n        if d >= 2:\n            rec[\"nilai_baru\"] = rec.pop(\"jumlah\")\n        if d >= 3 and r.random() < 0.02:\n            rec[\"nilai_baru\"] = \"n/a\"\n        out.append(rec)\n    return out\ndef kuat(batch):\n    muat = []\n    for rec in batch:\n        muat.append({\"id\": rec[\"id\"], \"jumlah\": int(rec[\"jumlah\"])})\n    return muat\ndef toleran(batch):\n    muat = []\n    karantina = {}\n    dipetakan = 0\n    for rec in batch:\n        if \"jumlah\" in rec:\n            v = rec[\"jumlah\"]\n        elif \"nilai_baru\" in rec:\n            v = rec[\"nilai_baru\"]\n            dipetakan += 1\n        else:\n            karantina[\"kolom hilang\"] = karantina.get(\"kolom hilang\", 0) + 1\n            continue\n        if isinstance(v, int):\n            muat.append({\"id\": rec[\"id\"], \"jumlah\": v})\n        else:\n            karantina[\"tipe salah\"] = karantina.get(\"tipe salah\", 0) + 1\n    return muat, karantina, dipetakan\nprint(\"hari | ketat | toleran dimuat | karantina\")\nfor d in range(5):\n    b = hari_data(d)\n    try:\n        k = len(kuat(b))\n        kt = \"ok \" + str(k)\n    except KeyError:\n        kt = \"gagal total\"\n    m, q, dp = toleran(b)\n    print(d, kt, len(m), \"dipetakan dari nama baru\", dp, \"karantina\", q)"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H2-05-2",
+      "title": "Kualitas data dalam pipeline: validasi, duplikat, statistik tersimpan, dan pembagian",
+      "estimated_minutes": 35,
+      "read_minutes": 8,
+      "objectives": [
+        "Membedakan aturan tingkat baris dari aturan tingkat batch pada validasi",
+        "Menghapus duplikat dengan kunci dan waktu, bukan hanya baris identik",
+        "Menjelaskan mengapa statistik normalisasi disimpan dari data latih",
+        "Menunjukkan kebocoran akibat pembagian baris acak pada data berkelompok"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Validasi dua tingkat",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Validasi dua tingkat\n\nValidasi data di pipeline bekerja di dua tingkat. Aturan tingkat baris memeriksa tiap baris sendirian: nilai tidak kosong, berada dalam rentang, tipenya benar. Aturan tingkat batch memeriksa sifat kelompok: jumlah baris, rata rata, bagian nilai kosong. Keduanya diperlukan karena kerusakan yang paling mahal sering lolos dari aturan baris."
+            },
+            {
+              "type": "code_example",
+              "filename": "validasi_dua_tingkat.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(5)\nref = [r.lognormal(math.log(100000), 0.6, 2000) for _ in range(30)]\nrm = np.array([b.mean() for b in ref])\nmu, sd = float(rm.mean()), float(rm.std(ddof=1))\nprint(\"rata rata antar batch rujukan\", round(mu), \"simpangan\", round(sd))\ndef aturan_baris(b):\n    return int(np.sum(~((b > 0) & (b <= 10000000)) | np.isnan(b)))\ndef kasus(nama, b):\n    z = (np.nanmean(b) - mu) / sd\n    ukuran = not (1600 <= len(b) <= 2400)\n    print(nama, \"| baris gagal aturan baris\", aturan_baris(b), \"| jumlah baris\", len(b), \"| z rata rata batch\", round(float(z), 2), \"| ditandai batch\", abs(z) > 3 or ukuran)\ndasar = r.lognormal(math.log(100000), 0.6, 2000)\nkasus(\"batch normal\", dasar)\nb1 = dasar.copy()\nb1[:40] = np.nan\nb1[40:50] = -5\nkasus(\"lima puluh baris rusak\", b1)\nkasus(\"satuan salah, semua dibagi seribu\", dasar / 1000)\nkasus(\"satuan salah, semua dikali sepuluh\", dasar * 10)\nb4 = np.concatenate([dasar, dasar])\nkasus(\"seluruh batch digandakan\", b4)\nkasus(\"naik tiga puluh persen\", dasar * 1.3)",
+              "expected_output_note": "rata rata antar batch rujukan 120009 simpangan 1939\nbatch normal | baris gagal aturan baris 0 | jumlah baris 2000 | z rata rata batch -1.05 | ditandai batch False\nlima puluh baris rusak | baris gagal aturan baris 50 | jumlah baris 2000 | z rata rata batch -1.43 | ditandai batch False\nsatuan salah, semua dibagi seribu | baris gagal aturan baris 0 | jumlah baris 2000 | z rata rata batch -61.85 | ditandai batch True\nsatuan salah, semua dikali sepuluh | baris gagal aturan baris 0 | jumlah baris 2000 | z rata rata batch 546.7 | ditandai batch True\nseluruh batch digandakan | baris gagal aturan baris 0 | jumlah baris 4000 | z rata rata batch -1.05 | ditandai batch True\nnaik tiga puluh persen | baris gagal aturan baris 0 | jumlah baris 2000 | z rata rata batch 17.21 | ditandai batch True",
+              "explanation": "Kode membuat tiga puluh batch rujukan berisi dua ribu nilai transaksi untuk mengukur rata rata dan simpangan rata rata antar batch. Lalu enam batch uji diperiksa dengan aturan baris dan aturan batch: baris rusak, satuan salah ke dua arah, batch digandakan, dan kenaikan tiga puluh persen."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca validasi\n\nBatch normal lolos dengan skor z sekitar minus satu. Lima puluh baris rusak tertangkap aturan baris, tetapi tidak mengubah rata rata batch cukup banyak untuk ditandai oleh aturan batch. Sebaliknya, satuan yang salah, entah dibagi seribu atau dikali sepuluh, tidak menggagalkan satu baris pun tetapi menghasilkan skor z yang sangat jauh dari wajar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Aturan batch lain\n\nBatch yang digandakan memiliki rata rata yang sama persis dan lolos pemeriksaan rata rata, tetapi aturan jumlah baris menandainya karena isinya empat ribu baris, bukan sekitar dua ribu. Kenaikan tiga puluh persen yang tidak dijelaskan menghasilkan skor z sekitar tujuh belas. Aturan yang berbeda menangkap kegagalan yang berbeda, jadi satu aturan tidak cukup."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memilih ambang\n\nAmbang tiga simpangan pada contoh adalah pilihan yang sangat longgar untuk batch yang stabil. Pada data nyata, simpangan antar batch dihitung dari riwayat, termasuk musim mingguan, dan ambang disesuaikan sampai alarm palsu jarang tetapi kegagalan sungguhan terlihat. Ambang yang dipilih dari riwayat juga perlu ditinjau ulang saat data berubah wajar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Duplikat\n\nDuplikat datang dalam beberapa jenis. Ada salinan identik, ada baris dengan id sama tetapi isi berbeda karena versi berbeda, dan ada orang atau entitas sama dengan id berbeda dan tulisan sedikit berbeda. Satu cara hanya menangkap satu jenis."
+            },
+            {
+              "type": "code_example",
+              "filename": "strategi_duplikat.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(6)\nn = 5000\ndasar = []\nfor i in range(n):\n    dasar.append({\"id\": i, \"nama\": \"Pelanggan \" + str(i), \"surel\": \"p\" + str(i) + \"@contoh.id\", \"kota\": [\"Jakarta\", \"Bandung\", \"Medan\"][int(r.integers(0, 3))], \"ts\": int(r.integers(0, 100))})\ndata = list(dasar)\nfor _ in range(400):\n    data.append(dict(dasar[int(r.integers(0, n))]))\nfor _ in range(250):\n    d = dict(dasar[int(r.integers(0, n))])\n    d[\"kota\"] = \"Surabaya\"\n    d[\"ts\"] = d[\"ts\"] + 100\n    data.append(d)\nfor _ in range(150):\n    d = dict(dasar[int(r.integers(0, n))])\n    d[\"id\"] = n + int(r.integers(0, 10 ** 6))\n    d[\"surel\"] = d[\"surel\"].upper()\n    d[\"nama\"] = \"  \" + d[\"nama\"].lower() + \" \"\n    data.append(d)\nprint(\"baris total\", len(data))\nunik_eksak = {tuple(sorted(d.items())) for d in data}\nprint(\"setelah buang duplikat eksak\", len(unik_eksak))\nterbaru = {}\nfor d in data:\n    if d[\"id\"] not in terbaru or d[\"ts\"] > terbaru[d[\"id\"]][\"ts\"]:\n        terbaru[d[\"id\"]] = d\nprint(\"setelah ambil versi terbaru per id\", len(terbaru))\nkonflik = {}\nfor d in unik_eksak:\n    dd = dict(d)\n    konflik.setdefault(dd[\"id\"], set()).add(dd[\"kota\"])\nprint(\"id dengan versi bertentangan setelah buang eksak\", sum(1 for v in konflik.values() if len(v) > 1))\nkunci = {}\nfor d in terbaru.values():\n    k = d[\"surel\"].lower()\n    if k not in kunci or d[\"ts\"] > kunci[k][\"ts\"]:\n        kunci[k] = d\nprint(\"setelah kunci surel dinormalkan\", len(kunci), \"benar\", n)\nprint(\"kota terbaru Surabaya pada hasil akhir\", sum(1 for d in kunci.values() if d[\"kota\"] == \"Surabaya\"))",
+              "expected_output_note": "baris total 5800\nsetelah buang duplikat eksak 5397\nsetelah ambil versi terbaru per id 5150\nid dengan versi bertentangan setelah buang eksak 247\nsetelah kunci surel dinormalkan 5000 benar 5000\nkota terbaru Surabaya pada hasil akhir 247",
+              "explanation": "Kode membuat lima ribu pelanggan, lalu menambahkan empat ratus salinan identik, dua ratus lima puluh versi lebih baru dengan kota berbeda, dan seratus lima puluh duplikat dengan id baru serta surel dan nama yang tulisannya berbeda. Tiga strategi dibandingkan: buang baris identik, ambil versi terbaru per id, dan kunci surel yang dinormalkan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca strategi\n\nDari lima ribu delapan ratus baris, membuang baris identik menyisakan lima ribu tiga ratus sembilan puluh tujuh, tetapi dua ratus empat puluh tujuh id masih memiliki versi yang bertentangan. Mengambil versi terbaru per id menyisakan lima ribu seratus lima puluh. Baru dengan kunci surel yang dinormalkan, hasilnya tepat lima ribu, sama dengan jumlah pelanggan sebenarnya."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa batch dengan satuan salah lolos aturan tingkat baris?",
+            "options": [
+              "Setiap nilai masih dalam rentang wajar sehingga tidak ada baris yang gagal",
+              "Aturan baris rusak"
+            ],
+            "answer_index": 0,
+            "explanation": "Nol baris gagal, tetapi skor z menjadi sangat jauh dari wajar.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Mengapa versi terbaru",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Mengapa versi terbaru\n\nVersi terbaru dipilih berdasarkan waktu, bukan urutan baris dalam berkas, karena urutan berkas tidak menjamin apa pun. Pada hasil akhir, dua ratus empat puluh tujuh pelanggan membawa kota terbaru yang benar. Membuang baris identik saja akan membiarkan model belajar dari dua versi berbeda untuk orang yang sama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Statistik yang disimpan\n\nBanyak transformasi punya parameter yang dipelajari dari data, seperti rata rata dan simpangan untuk standarisasi. Parameter itu dihitung dari data latih lalu disimpan sebagai bagian dari model. Saat melayani, parameter yang sama dipakai ulang, bukan dihitung ulang dari data yang sedang masuk."
+            },
+            {
+              "type": "code_example",
+              "filename": "statistik_tersimpan.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(7)\nlatih = r.normal(100, 15, 20000)\nrata, sd = float(latih.mean()), float(latih.std())\nprint(\"statistik latih rata rata\", round(rata, 2), \"simpangan\", round(sd, 2))\nprint(\"batch | rata rata asli | z dengan statistik tersimpan | z dengan statistik dihitung ulang | ditandai z lebih dari satu: tersimpan, ulang\")\nfor k, geser in enumerate([0, 5, 10, 20, 30]):\n    x = r.normal(100 + geser, 15, 5000)\n    z1 = (x - rata) / sd\n    z2 = (x - x.mean()) / x.std()\n    print(k, round(float(x.mean()), 1), round(float(z1.mean()), 2), round(float(z2.mean()), 2), round(float((z1 > 1).mean()), 3), round(float((z2 > 1).mean()), 3))",
+              "expected_output_note": "statistik latih rata rata 99.9 simpangan 14.89\nbatch | rata rata asli | z dengan statistik tersimpan | z dengan statistik dihitung ulang | ditandai z lebih dari satu: tersimpan, ulang\n0 99.9 -0.0 0.0 0.161 0.161\n1 105.2 0.36 -0.0 0.265 0.159\n2 109.5 0.64 0.0 0.365 0.163\n3 119.8 1.34 0.0 0.638 0.161\n4 129.8 2.01 -0.0 0.843 0.157",
+              "explanation": "Kode menghitung rata rata dan simpangan dari dua puluh ribu nilai latih, lalu memeriksa lima batch layanan dengan rata rata yang bergeser nol sampai tiga puluh. Tiap batch distandarkan dua cara: dengan statistik latih tersimpan dan dengan statistik batch itu sendiri. Kode mencatat rata rata skor z dan bagian nilai dengan z lebih dari satu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca standarisasi\n\nStatistik latih memberi rata rata sekitar sembilan puluh sembilan koma sembilan dan simpangan sekitar empat belas koma delapan sembilan. Dengan statistik tersimpan, rata rata z naik sesuai pergeseran: sekitar nol koma tiga enam, nol koma enam empat, satu koma tiga empat, lalu dua koma nol satu. Bagian nilai dengan z lebih dari satu naik dari sekitar enam belas persen menjadi sekitar delapan puluh empat persen."
+            },
+            {
+              "type": "text",
+              "markdown": "## Bahaya menghitung ulang\n\nDengan statistik yang dihitung ulang per batch, rata rata z selalu nol dan bagian z lebih dari satu tetap sekitar enam belas persen, apa pun yang terjadi pada data. Pergeseran nyata menjadi tidak terlihat, padahal model dilatih untuk memahami skala yang lain. Statistik tersimpan membuat pergeseran terlihat dan menjaga arti fitur sama dengan saat pelatihan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pembagian data\n\nPembagian data latih dan uji adalah bagian dari pipeline, dan kesalahan di sini membuat evaluasi terlalu optimis. Bila banyak baris berasal dari entitas yang sama, seperti satu pengguna dengan banyak transaksi, pembagian baris acak menaruh entitas yang sama di kedua sisi, sehingga model dapat mengingat entitas alih alih belajar pola."
+            },
+            {
+              "type": "code_example",
+              "filename": "pembagian_grup.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nfrom sklearn.ensemble import RandomForestClassifier\nr = np.random.default_rng(8)\nn_user = 300\nper = 20\nuid = np.repeat(np.arange(n_user), per)\nefek = r.normal(0, 1, n_user)[uid]\nx = r.normal(0, 1, n_user * per)\ny = (efek + 0.3 * x + r.normal(0, 0.15, n_user * per) > 0).astype(int)\nX = np.column_stack([x, uid])\nacak = r.random(len(y)) < 0.5\nm1 = RandomForestClassifier(n_estimators=50, random_state=0).fit(X[acak], y[acak])\na1 = float((m1.predict(X[~acak]) == y[~acak]).mean())\nbagian = np.isin(uid, np.arange(0, n_user, 2))\nm2 = RandomForestClassifier(n_estimators=50, random_state=0).fit(X[bagian], y[bagian])\na2 = float((m2.predict(X[~bagian]) == y[~bagian]).mean())\nprint(\"contoh latih acak\", int(acak.sum()), \"uji\", int((~acak).sum()), \"bagian uji dengan pengguna yang ada di latih\", round(float(np.isin(uid[~acak], uid[acak]).mean()), 3))\nprint(\"akurasi uji pembagian baris acak\", round(a1, 3))\nprint(\"contoh latih grup\", int(bagian.sum()), \"uji\", int((~bagian).sum()), \"bagian uji dengan pengguna yang ada di latih\", round(float(np.isin(uid[~bagian], uid[bagian]).mean()), 3))\nprint(\"akurasi uji pembagian per pengguna\", round(a2, 3))\nprint(\"laju positif\", round(float(y.mean()), 3))",
+              "expected_output_note": "contoh latih acak 2960 uji 3040 bagian uji dengan pengguna yang ada di latih 1.0\nakurasi uji pembagian baris acak 0.691\ncontoh latih grup 3000 uji 3000 bagian uji dengan pengguna yang ada di latih 0.0\nakurasi uji pembagian per pengguna 0.504\nlaju positif 0.494",
+              "explanation": "Kode membuat tiga ratus pengguna dengan dua puluh baris masing masing. Label ditentukan terutama oleh efek pengguna yang tetap, dan id pengguna dipakai sebagai salah satu fitur. Dua pembagian dibandingkan: baris acak dan pembagian per pengguna. Model hutan acak dilatih pada masing masing, lalu akurasi uji dibandingkan."
+            }
+          ],
+          "quick_check": {
+            "question": "Aturan mana yang menangkap batch yang digandakan penuh?",
+            "options": [
+              "Aturan rentang tingkat baris",
+              "Aturan jumlah baris tingkat batch"
+            ],
+            "answer_index": 1,
+            "explanation": "Rata rata batch sama, tetapi jumlah barisnya sekitar dua kali lipat.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca pembagian",
+          "read_minutes": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca pembagian\n\nPada pembagian baris acak, semua pengguna di data uji juga ada di data latih, dan akurasi sekitar nol koma enam sembilan. Pada pembagian per pengguna, tidak ada pengguna uji di data latih, dan akurasi turun ke sekitar nol koma lima nol, hampir sama dengan tebakan acak karena laju positif sekitar nol koma empat sembilan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti selisih itu\n\nSelisih sekitar sembilan belas poin bukan kemajuan model, tetapi kebocoran evaluasi. Nilai uji yang tinggi pada pembagian baris acak menyesatkan bila produksi akan melihat pengguna baru. Aturan sederhananya: pisahkan menurut unit yang akan berbeda saat model dipakai, seperti pengguna, perangkat, atau waktu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Hasil validasi harus bertindak\n\nValidasi yang hanya mencetak peringatan mudah diabaikan. Tentukan lebih dulu apa yang terjadi saat aturan gagal: batch dihentikan, batch dimuat dengan tanda, atau baris dikarantina. Aturan yang menyangkut kebenaran dasar, seperti satuan atau jumlah baris yang jauh melenceng, sebaiknya menghentikan pemuatan, karena data yang salah dan terlihat wajar lebih berbahaya daripada data yang terlambat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menyimpan statistik sebagai artefak\n\nStatistik yang dipelajari dari data latih disimpan bersama versi model dan versi kode transformasi. Bila model dilatih ulang, statistik baru dihitung dan disimpan sebagai satu paket dengannya. Dengan cara ini tidak mungkin sebuah model dilayani dengan statistik dari model yang lain, kesalahan yang terdengar mustahil tetapi cukup sering terjadi di sistem yang berkembang."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi, efek pengguna dibuat dominan agar kebocoran terlihat jelas, model hutan acak dengan id numerik hanyalah satu cara mengingat entitas, dan besar selisih pada data nyata bergantung pada seberapa kuat entitas membawa label."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: hanya memakai aturan tingkat baris; menganggap duplikat selesai setelah membuang baris identik; menghitung ulang statistik standarisasi pada data layanan; dan membagi baris acak pada data yang berkelompok."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nAturan baris dan aturan batch menangkap kegagalan berbeda. Duplikat ditangani dengan kunci, waktu, dan normalisasi. Statistik latih disimpan dan dipakai ulang. Pembagian mengikuti unit yang akan berbeda di produksi."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa membuang baris identik tidak cukup?",
+            "options": [
+              "Masih ada id dengan versi bertentangan dan entitas sama dengan id berbeda",
+              "Baris identik tidak pernah ada"
+            ],
+            "answer_index": 0,
+            "explanation": "Dua ratus empat puluh tujuh id masih punya versi bertentangan.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H2-05-2-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `bagian_kosong(rows, kolom)` yang mengembalikan bagian kamus yang tidak memiliki `kolom` atau bernilai `None`, dibulatkan tiga desimal, dan `None` bila `rows` kosong.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def bagian_kosong(rows, kolom):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bagian_kosong([{\"a\": 1}, {\"a\": None}, {}], \"a\")",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagian_kosong([{\"a\": 1}, {\"a\": None}, {}], \"a\") == 0.667"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bagian_kosong([], \"a\")",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagian_kosong([], \"a\") is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bagian_kosong([{\"a\": 0}], \"a\")",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagian_kosong([{\"a\": 0}], \"a\") == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "bagian_kosong([{}, {}], \"a\")",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagian_kosong([{}, {}], \"a\") == 1.0"
+              }
+            ]
+          },
+          "hint": "Nilai nol bukan kosong.",
+          "solution": "def bagian_kosong(rows, kolom):\n    if not rows:\n        return None\n    n = sum(1 for r in rows if r.get(kolom) is None)\n    return round(n / len(rows), 3)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-05-2-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `ambil_terbaru(rows, kunci, waktu)` yang mengembalikan satu kamus per nilai `kunci`, yaitu yang `waktu`-nya terbesar.",
+          "note": "Bila waktu sama, baris yang muncul lebih dulu dipertahankan. Hasil diurutkan menurut nilai `kunci`.",
+          "filename": "solution.py",
+          "starter_code": "def ambil_terbaru(rows, kunci, waktu):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "ambil_terbaru(r, \"k\", \"w\")",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "r = [{\"k\": 2, \"w\": 1, \"v\": \"a\"}, {\"k\": 1, \"w\": 1, \"v\": \"b\"}, {\"k\": 2, \"w\": 3, \"v\": \"c\"}, {\"k\": 2, \"w\": 3, \"v\": \"d\"}]\nassert ambil_terbaru(r, \"k\", \"w\") == [{\"k\": 1, \"w\": 1, \"v\": \"b\"}, {\"k\": 2, \"w\": 3, \"v\": \"c\"}]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "ambil_terbaru([], \"k\", \"w\")",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambil_terbaru([], \"k\", \"w\") == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "ambil_terbaru([{\"k\": 1, \"w\": 5}], \"k\", \"w\")",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambil_terbaru([{\"k\": 1, \"w\": 5}], \"k\", \"w\") == [{\"k\": 1, \"w\": 5}]"
+              }
+            ]
+          },
+          "hint": "Ganti simpanan hanya bila waktu baru lebih besar tegas.",
+          "solution": "def ambil_terbaru(rows, kunci, waktu):\n    pilih = {}\n    for r in rows:\n        k = r[kunci]\n        if k not in pilih or r[waktu] > pilih[k][waktu]:\n            pilih[k] = r\n    return [pilih[k] for k in sorted(pilih)]",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-05-2-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `terapkan_statistik(nilai, stat)` dengan `stat` berupa kamus berisi `rata` dan `sd`.",
+          "note": "Kembalikan daftar skor z `(v - rata) / sd` dibulatkan tiga desimal, dan nol untuk semua nilai bila `sd` nol.",
+          "filename": "solution.py",
+          "starter_code": "def terapkan_statistik(nilai, stat):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "terapkan_statistik([10, 20, 30], {\"rata\": 20,...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert terapkan_statistik([10, 20, 30], {\"rata\": 20, \"sd\": 10}) == [-1.0, 0.0, 1.0]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "terapkan_statistik([5, 5], {\"rata\": 5, \"sd\": 0})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert terapkan_statistik([5, 5], {\"rata\": 5, \"sd\": 0}) == [0.0, 0.0]"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "terapkan_statistik([], {\"rata\": 1, \"sd\": 1})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert terapkan_statistik([], {\"rata\": 1, \"sd\": 1}) == []"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "terapkan_statistik([1], {\"rata\": 0, \"sd\": 3})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert terapkan_statistik([1], {\"rata\": 0, \"sd\": 3}) == [0.333]"
+              }
+            ]
+          },
+          "hint": "Periksa simpangan nol lebih dulu.",
+          "solution": "def terapkan_statistik(nilai, stat):\n    if stat[\"sd\"] == 0:\n        return [0.0 for _ in nilai]\n    return [round((v - stat[\"rata\"]) / stat[\"sd\"], 3) for v in nilai]",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-05-2-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `pisah_grup(rows, kunci_grup, bagian_uji)` yang mengembalikan pasangan `(latih, uji)`.",
+          "note": "Urutkan nilai grup unik, ambil `int(jumlah_grup * bagian_uji)` grup terakhir sebagai grup uji, dan baris mengikuti grupnya. Tidak ada grup boleh muncul di kedua sisi.",
+          "filename": "solution.py",
+          "starter_code": "def pisah_grup(rows, kunci_grup, bagian_uji):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "assert",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "R = [{\"g\": i // 2 + 1, \"v\": i} for i in range(8)]\nlatih, uji = pisah_grup(R, \"g\", 0.5)\nassert [r[\"g\"] for r in latih] == [1, 1, 2, 2]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "assert",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert [r[\"g\"] for r in uji] == [3, 3, 4, 4]"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "len(pisah_grup(R, \"g\", 0)[1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert len(pisah_grup(R, \"g\", 0)[1]) == 0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "len(pisah_grup(R, \"g\", 1)[0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert len(pisah_grup(R, \"g\", 1)[0]) == 0"
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "pisah_grup([], \"g\", 0.5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pisah_grup([], \"g\", 0.5) == ([], [])"
+              }
+            ]
+          },
+          "hint": "Kumpulkan grup uji dalam himpunan lalu pisahkan baris.",
+          "solution": "def pisah_grup(rows, kunci_grup, bagian_uji):\n    grup = sorted({r[kunci_grup] for r in rows})\n    n_uji = int(len(grup) * bagian_uji)\n    uji_grup = set(grup[len(grup) - n_uji:]) if n_uji else set()\n    latih = [r for r in rows if r[kunci_grup] not in uji_grup]\n    uji = [r for r in rows if r[kunci_grup] in uji_grup]\n    return latih, uji",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Mengapa batch dengan satuan salah lolos aturan tingkat baris?",
+          "code": null,
+          "options": [
+            {
+              "label": "Setiap nilai masih dalam rentang wajar sehingga tidak ada baris yang gagal",
+              "description": ""
+            },
+            {
+              "label": "Aturan baris rusak",
+              "description": ""
+            },
+            {
+              "label": "Jumlah baris berubah",
+              "description": ""
+            },
+            {
+              "label": "Data kosong",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Rentang.",
+          "explanation": "Nol baris gagal, tetapi skor z menjadi sangat jauh dari wajar."
+        },
+        {
+          "q": "Aturan mana yang menangkap batch yang digandakan penuh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Aturan jumlah baris tingkat batch",
+              "description": ""
+            },
+            {
+              "label": "Aturan rentang tingkat baris",
+              "description": ""
+            },
+            {
+              "label": "Aturan rata rata",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Jumlah.",
+          "explanation": "Rata rata batch sama, tetapi jumlah barisnya sekitar dua kali lipat."
+        },
+        {
+          "q": "Mengapa membuang baris identik tidak cukup?",
+          "code": null,
+          "options": [
+            {
+              "label": "Masih ada id dengan versi bertentangan dan entitas sama dengan id berbeda",
+              "description": ""
+            },
+            {
+              "label": "Baris identik tidak pernah ada",
+              "description": ""
+            },
+            {
+              "label": "Menghapus data baru",
+              "description": ""
+            },
+            {
+              "label": "Terlalu lambat",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Versi.",
+          "explanation": "Dua ratus empat puluh tujuh id masih punya versi bertentangan."
+        },
+        {
+          "q": "Mengapa statistik standarisasi dihitung dari data latih dan disimpan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Menjaga arti fitur sama dan membuat pergeseran data layanan terlihat",
+              "description": ""
+            },
+            {
+              "label": "Menghemat memori",
+              "description": ""
+            },
+            {
+              "label": "Mempercepat prediksi",
+              "description": ""
+            },
+            {
+              "label": "Menghapus pencilan",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Arti fitur.",
+          "explanation": "Dihitung ulang per batch, rata rata z selalu nol dan pergeseran tersembunyi."
+        },
+        {
+          "q": "Apa tanda bahwa selisih akurasi dua pembagian adalah kebocoran?",
+          "code": null,
+          "options": [
+            {
+              "label": "Pembagian acak menaruh pengguna yang sama di latih dan uji",
+              "description": ""
+            },
+            {
+              "label": "Data terlalu sedikit",
+              "description": ""
+            },
+            {
+              "label": "Model terlalu kecil",
+              "description": ""
+            },
+            {
+              "label": "Label salah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Pengguna yang sama.",
+          "explanation": "Pada pembagian per pengguna akurasi turun ke sekitar tebakan acak."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Hanya memakai aturan tingkat baris pada validasi. Lebih baik: Tambahkan aturan batch untuk jumlah baris, rata rata, dan bagian kosong.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Hanya memakai aturan tingkat baris pada validasi.",
+          "fix": "Tambahkan aturan batch untuk jumlah baris, rata rata, dan bagian kosong."
+        },
+        {
+          "mistake": "Menganggap duplikat selesai setelah membuang baris identik.",
+          "fix": "Ambil versi terbaru per kunci dan normalkan kunci untuk menangkap duplikat bertulisan berbeda."
+        },
+        {
+          "mistake": "Membagi baris acak pada data yang berkelompok.",
+          "fix": "Pisahkan menurut unit yang akan berbeda di produksi, seperti pengguna atau waktu."
+        }
+      ],
+      "summary": [
+        "Validasi dua tingkat: aturan baris menangkap baris rusak, aturan batch menangkap satuan salah dan penggandaan.",
+        "Duplikat ditangani dengan kunci, waktu terbaru, dan kunci yang dinormalkan.",
+        "Simpan statistik dari data latih dan pakai ulang saat melayani.",
+        "Bagi data menurut unit yang berbeda di produksi agar evaluasi tidak bocor."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Kualitas data dalam pipeline: validasi, duplikat, statistik tersimpan, dan pembagian"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat tiga puluh batch rujukan berisi dua ribu nilai transaksi untuk mengukur rata rata dan simpangan rata rata antar batch. Lalu enam batch uji diperiksa dengan aturan baris dan aturan batch: baris rusak, satuan salah ke dua arah, batch digandakan, dan kenaikan tiga puluh persen."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(5)\nref = [r.lognormal(math.log(100000), 0.6, 2000) for _ in range(30)]\nrm = np.array([b.mean() for b in ref])\nmu, sd = float(rm.mean()), float(rm.std(ddof=1))\nprint(\"rata rata antar batch rujukan\", round(mu), \"simpangan\", round(sd))\ndef aturan_baris(b):\n    return int(np.sum(~((b > 0) & (b <= 10000000)) | np.isnan(b)))\ndef kasus(nama, b):\n    z = (np.nanmean(b) - mu) / sd\n    ukuran = not (1600 <= len(b) <= 2400)\n    print(nama, \"| baris gagal aturan baris\", aturan_baris(b), \"| jumlah baris\", len(b), \"| z rata rata batch\", round(float(z), 2), \"| ditandai batch\", abs(z) > 3 or ukuran)\ndasar = r.lognormal(math.log(100000), 0.6, 2000)\nkasus(\"batch normal\", dasar)\nb1 = dasar.copy()\nb1[:40] = np.nan\nb1[40:50] = -5\nkasus(\"lima puluh baris rusak\", b1)\nkasus(\"satuan salah, semua dibagi seribu\", dasar / 1000)\nkasus(\"satuan salah, semua dikali sepuluh\", dasar * 10)\nb4 = np.concatenate([dasar, dasar])\nkasus(\"seluruh batch digandakan\", b4)\nkasus(\"naik tiga puluh persen\", dasar * 1.3)"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat lima ribu pelanggan, lalu menambahkan empat ratus salinan identik, dua ratus lima puluh versi lebih baru dengan kota berbeda, dan seratus lima puluh duplikat dengan id baru serta surel dan nama yang tulisannya berbeda. Tiga strategi dibandingkan: buang baris identik, ambil versi terbaru per id, dan kunci surel yang dinormalkan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(6)\nn = 5000\ndasar = []\nfor i in range(n):\n    dasar.append({\"id\": i, \"nama\": \"Pelanggan \" + str(i), \"surel\": \"p\" + str(i) + \"@contoh.id\", \"kota\": [\"Jakarta\", \"Bandung\", \"Medan\"][int(r.integers(0, 3))], \"ts\": int(r.integers(0, 100))})\ndata = list(dasar)\nfor _ in range(400):\n    data.append(dict(dasar[int(r.integers(0, n))]))\nfor _ in range(250):\n    d = dict(dasar[int(r.integers(0, n))])\n    d[\"kota\"] = \"Surabaya\"\n    d[\"ts\"] = d[\"ts\"] + 100\n    data.append(d)\nfor _ in range(150):\n    d = dict(dasar[int(r.integers(0, n))])\n    d[\"id\"] = n + int(r.integers(0, 10 ** 6))\n    d[\"surel\"] = d[\"surel\"].upper()\n    d[\"nama\"] = \"  \" + d[\"nama\"].lower() + \" \"\n    data.append(d)\nprint(\"baris total\", len(data))\nunik_eksak = {tuple(sorted(d.items())) for d in data}\nprint(\"setelah buang duplikat eksak\", len(unik_eksak))\nterbaru = {}\nfor d in data:\n    if d[\"id\"] not in terbaru or d[\"ts\"] > terbaru[d[\"id\"]][\"ts\"]:\n        terbaru[d[\"id\"]] = d\nprint(\"setelah ambil versi terbaru per id\", len(terbaru))\nkonflik = {}\nfor d in unik_eksak:\n    dd = dict(d)\n    konflik.setdefault(dd[\"id\"], set()).add(dd[\"kota\"])\nprint(\"id dengan versi bertentangan setelah buang eksak\", sum(1 for v in konflik.values() if len(v) > 1))\nkunci = {}\nfor d in terbaru.values():\n    k = d[\"surel\"].lower()\n    if k not in kunci or d[\"ts\"] > kunci[k][\"ts\"]:\n        kunci[k] = d\nprint(\"setelah kunci surel dinormalkan\", len(kunci), \"benar\", n)\nprint(\"kota terbaru Surabaya pada hasil akhir\", sum(1 for d in kunci.values() if d[\"kota\"] == \"Surabaya\"))"
+          },
+          {
+            "type": "text",
+            "source": "Kode menghitung rata rata dan simpangan dari dua puluh ribu nilai latih, lalu memeriksa lima batch layanan dengan rata rata yang bergeser nol sampai tiga puluh. Tiap batch distandarkan dua cara: dengan statistik latih tersimpan dan dengan statistik batch itu sendiri. Kode mencatat rata rata skor z dan bagian nilai dengan z lebih dari satu."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(7)\nlatih = r.normal(100, 15, 20000)\nrata, sd = float(latih.mean()), float(latih.std())\nprint(\"statistik latih rata rata\", round(rata, 2), \"simpangan\", round(sd, 2))\nprint(\"batch | rata rata asli | z dengan statistik tersimpan | z dengan statistik dihitung ulang | ditandai z lebih dari satu: tersimpan, ulang\")\nfor k, geser in enumerate([0, 5, 10, 20, 30]):\n    x = r.normal(100 + geser, 15, 5000)\n    z1 = (x - rata) / sd\n    z2 = (x - x.mean()) / x.std()\n    print(k, round(float(x.mean()), 1), round(float(z1.mean()), 2), round(float(z2.mean()), 2), round(float((z1 > 1).mean()), 3), round(float((z2 > 1).mean()), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat tiga ratus pengguna dengan dua puluh baris masing masing. Label ditentukan terutama oleh efek pengguna yang tetap, dan id pengguna dipakai sebagai salah satu fitur. Dua pembagian dibandingkan: baris acak dan pembagian per pengguna. Model hutan acak dilatih pada masing masing, lalu akurasi uji dibandingkan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nfrom sklearn.ensemble import RandomForestClassifier\nr = np.random.default_rng(8)\nn_user = 300\nper = 20\nuid = np.repeat(np.arange(n_user), per)\nefek = r.normal(0, 1, n_user)[uid]\nx = r.normal(0, 1, n_user * per)\ny = (efek + 0.3 * x + r.normal(0, 0.15, n_user * per) > 0).astype(int)\nX = np.column_stack([x, uid])\nacak = r.random(len(y)) < 0.5\nm1 = RandomForestClassifier(n_estimators=50, random_state=0).fit(X[acak], y[acak])\na1 = float((m1.predict(X[~acak]) == y[~acak]).mean())\nbagian = np.isin(uid, np.arange(0, n_user, 2))\nm2 = RandomForestClassifier(n_estimators=50, random_state=0).fit(X[bagian], y[bagian])\na2 = float((m2.predict(X[~bagian]) == y[~bagian]).mean())\nprint(\"contoh latih acak\", int(acak.sum()), \"uji\", int((~acak).sum()), \"bagian uji dengan pengguna yang ada di latih\", round(float(np.isin(uid[~acak], uid[acak]).mean()), 3))\nprint(\"akurasi uji pembagian baris acak\", round(a1, 3))\nprint(\"contoh latih grup\", int(bagian.sum()), \"uji\", int((~bagian).sum()), \"bagian uji dengan pengguna yang ada di latih\", round(float(np.isin(uid[~bagian], uid[bagian]).mean()), 3))\nprint(\"akurasi uji pembagian per pengguna\", round(a2, 3))\nprint(\"laju positif\", round(float(y.mean()), 3))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H2-05-3",
+      "title": "Orkestrasi, percobaan ulang, pengujian transformasi, dan pemantauan pipeline",
+      "estimated_minutes": 35,
+      "read_minutes": 8,
+      "objectives": [
+        "Mengurutkan tugas pipeline dari ketergantungan dan menghitung jalur kritis",
+        "Menghitung peluang sukses dan harga percobaan ulang pada muat tidak idempoten",
+        "Menguji transformasi dengan sifat seperti idempotensi pada masukan acak",
+        "Memantau jumlah baris harian dengan aturan yang memperhatikan hari dalam pekan"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Pipeline adalah graf tugas",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Pipeline adalah graf tugas\n\nPipeline ML nyata terdiri atas banyak tugas yang saling bergantung: ambil data, bersihkan, gabungkan, hitung fitur, validasi, muat. Ketergantungan itu membentuk graf berarah tanpa siklus. Alat orkestrasi membaca graf ini untuk menentukan urutan, menjalankan tugas yang tidak saling bergantung bersamaan, dan menghentikan yang tidak boleh jalan bila prasyaratnya gagal."
+            },
+            {
+              "type": "code_example",
+              "filename": "graf_tugas.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\ntugas = {\n    \"ambil_pelanggan\": ([], 4),\n    \"ambil_pesanan\": ([], 6),\n    \"bersih_pelanggan\": ([\"ambil_pelanggan\"], 3),\n    \"bersih_pesanan\": ([\"ambil_pesanan\"], 5),\n    \"gabung\": ([\"bersih_pelanggan\", \"bersih_pesanan\"], 8),\n    \"fitur_rfm\": ([\"gabung\"], 7),\n    \"fitur_waktu\": ([\"bersih_pesanan\"], 4),\n    \"validasi\": ([\"fitur_rfm\", \"fitur_waktu\"], 2),\n    \"muat_toko_fitur\": ([\"validasi\"], 3),\n}\ndef urutan(dep):\n    indeg = {t: len(set(d)) for t, d in dep.items()}\n    anak = {t: [] for t in dep}\n    for t, d in dep.items():\n        for p in set(d):\n            anak[p].append(t)\n    siap = sorted(t for t, v in indeg.items() if v == 0)\n    out = []\n    while siap:\n        t = siap.pop(0)\n        out.append(t)\n        for c in sorted(anak[t]):\n            indeg[c] -= 1\n            if indeg[c] == 0:\n                siap.append(c)\n        siap.sort()\n    return out if len(out) == len(dep) else None\ndep = {t: d for t, (d, w) in tugas.items()}\ndur = {t: w for t, (d, w) in tugas.items()}\no = urutan(dep)\nprint(\"urutan eksekusi\", o)\nmulai = {}\nfor t in o:\n    mulai[t] = max([mulai[p] + dur[p] for p in dep[t]], default=0)\nprint(\"total durasi berurutan\", sum(dur.values()), \"menit, jalur kritis\", max(mulai[t] + dur[t] for t in o), \"menit\")\ndef turunan(gagal):\n    hasil = set()\n    ulang = True\n    while ulang:\n        ulang = False\n        for t, d in dep.items():\n            if t not in hasil and t != gagal and (gagal in d or hasil & set(d)):\n                hasil.add(t)\n                ulang = True\n    return hasil\nfor g in [\"ambil_pelanggan\", \"bersih_pesanan\", \"validasi\"]:\n    print(\"bila\", g, \"gagal, tugas yang terlewat\", len(turunan(g)))\ndep2 = dict(dep)\ndep2[\"ambil_pelanggan\"] = [\"muat_toko_fitur\"]\nprint(\"dengan ketergantungan melingkar\", urutan(dep2))",
+              "expected_output_note": "urutan eksekusi ['ambil_pelanggan', 'ambil_pesanan', 'bersih_pelanggan', 'bersih_pesanan', 'fitur_waktu', 'gabung', 'fitur_rfm', 'validasi', 'muat_toko_fitur']\ntotal durasi berurutan 42 menit, jalur kritis 31 menit\nbila ambil_pelanggan gagal, tugas yang terlewat 5\nbila bersih_pesanan gagal, tugas yang terlewat 5\nbila validasi gagal, tugas yang terlewat 1\ndengan ketergantungan melingkar None",
+              "explanation": "Kode mendefinisikan sembilan tugas dengan ketergantungan dan durasi dalam menit, menghitung urutan eksekusi dengan metode Kahn, menghitung jalur kritis, menghitung tugas yang terlewat bila satu tugas gagal, dan memeriksa apa yang terjadi bila ada ketergantungan melingkar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca graf\n\nUrutan eksekusi dimulai dari dua tugas pengambilan, lalu pembersihan, fitur waktu, gabungan, fitur RFM, validasi, dan muat ke toko fitur. Bila dijalankan satu per satu, total durasinya empat puluh dua menit. Karena beberapa tugas dapat berjalan bersamaan, jalur kritis hanya tiga puluh satu menit: itulah batas terendah yang tidak bisa dikurangi tanpa mempercepat tugas pada jalur itu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Dampak kegagalan\n\nBila pengambilan pelanggan gagal, lima tugas hilir ikut terlewat. Bila pembersihan pesanan gagal, juga lima. Bila validasi gagal, hanya satu tugas hilir yang terlewat, yaitu muat. Angka ini memberi gambaran tugas mana yang paling kritis dan layak dijaga dengan pemantauan serta percobaan ulang lebih ketat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Siklus\n\nBila ada ketergantungan melingkar, tidak ada urutan yang valid, dan fungsi mengembalikan kosong. Pengorkestrasi yang baik menolak graf seperti itu sebelum menjalankan apa pun, karena siklus hanya bisa diselesaikan dengan mengubah desain, bukan dengan mencoba lagi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Percobaan ulang\n\nTugas gagal karena hal sementara: jaringan putus, basis sibuk, mesin dimatikan. Percobaan ulang menaikkan peluang sukses, tetapi punya harga, terutama bila tugas tidak idempoten dan sempat menulis sebagian hasil sebelum gagal."
+            },
+            {
+              "type": "code_example",
+              "filename": "percobaan_ulang.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(9)\njobs = 20000\nbaris = 100\nprint(\"tiap percobaan menulis seratus baris lalu gagal dengan peluang p setelah menulis, dua puluh ribu pekerjaan\")\nprint(\"p | maks ulang | sukses | rata rata percobaan | rata rata baris non idempoten | pekerjaan dengan baris ganda | baris idempoten\")\nfor p in [0.05, 0.2, 0.5]:\n    for maks in [0, 1, 3]:\n        sukses = 0\n        coba = 0\n        ganda = 0\n        tulis = 0\n        for _ in range(jobs):\n            a = 0\n            ok = False\n            while a <= maks:\n                a += 1\n                if r.random() >= p:\n                    ok = True\n                    break\n            sukses += int(ok)\n            coba += a\n            tulis += a * baris\n            ganda += int(a > 1)\n        print(p, maks, round(sukses / jobs, 4), round(coba / jobs, 3), round(tulis / jobs, 1), round(ganda / jobs, 4), baris)",
+              "expected_output_note": "tiap percobaan menulis seratus baris lalu gagal dengan peluang p setelah menulis, dua puluh ribu pekerjaan\np | maks ulang | sukses | rata rata percobaan | rata rata baris non idempoten | pekerjaan dengan baris ganda | baris idempoten\n0.05 0 0.9491 1.0 100.0 0.0 100\n0.05 1 0.9973 1.05 105.0 0.05 100\n0.05 3 1.0 1.054 105.3 0.0502 100\n0.2 0 0.8006 1.0 100.0 0.0 100\n0.2 1 0.9581 1.204 120.4 0.2037 100\n0.2 3 0.9986 1.249 124.9 0.2029 100\n0.5 0 0.5007 1.0 100.0 0.0 100\n0.5 1 0.747 1.502 150.2 0.5018 100\n0.5 3 0.9385 1.877 187.8 0.5024 100",
+              "explanation": "Kode mensimulasikan dua puluh ribu pekerjaan. Tiap percobaan menulis seratus baris lalu gagal dengan peluang p setelah menulis. Untuk tiga nilai p dan tiga batas ulang, kode menghitung bagian pekerjaan yang akhirnya sukses, rata rata percobaan, rata rata baris tertulis bila muat bersifat penambahan, dan bagian pekerjaan yang menulis lebih dari sekali."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca peluang sukses\n\nDengan peluang gagal dua puluh persen, tanpa ulang hanya sekitar delapan puluh persen pekerjaan sukses. Satu kali ulang menaikkannya menjadi sekitar sembilan puluh enam persen, dan tiga kali ulang menjadi sekitar sembilan puluh sembilan koma sembilan persen. Dengan peluang gagal setengah, tiga kali ulang baru memberi sekitar sembilan puluh empat persen."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang dihitung oleh jalur kritis?",
+            "options": [
+              "Durasi minimum pipeline bila tugas yang bebas berjalan bersamaan",
+              "Jumlah semua durasi"
+            ],
+            "answer_index": 0,
+            "explanation": "Pada contoh jalur kritis tiga puluh satu menit dibanding empat puluh dua menit berurutan.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca harga ulang",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca harga ulang\n\nPada peluang gagal dua puluh persen dengan tiga kali ulang, rata rata baris tertulis pada muat penambahan adalah sekitar seratus dua puluh lima, dan sekitar dua puluh persen pekerjaan menulis lebih dari sekali. Pada peluang gagal setengah, rata rata mencapai sekitar seratus delapan puluh delapan. Muat idempoten selalu menghasilkan seratus baris."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesimpulan tentang ulang\n\nPercobaan ulang tanpa idempotensi menukar kegagalan dengan duplikasi, dan duplikasi sering lebih sulit ditemukan. Karena itu urutannya: buat muat idempoten lebih dulu, baru nyalakan percobaan ulang otomatis. Batas ulang yang kecil, dengan jeda yang makin panjang, cukup untuk kegagalan sementara, dan kegagalan yang bertahan perlu perhatian manusia."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menguji transformasi\n\nTransformasi adalah kode, dan kode diuji. Selain contoh tetap, ada pengujian berbasis sifat: sifat yang harus berlaku untuk semua masukan, seperti idempotensi, tidak mengubah jumlah baris pada langkah pemetaan, atau tidak menghasilkan nilai kosong. Sifat diperiksa pada banyak masukan acak."
+            },
+            {
+              "type": "code_example",
+              "filename": "uji_sifat.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(10)\ndef benar(s):\n    return \" \".join(s.lower().split()).title()\ndef cacat(s):\n    s = s.strip().title()\n    return s.replace(\"  \", \" \")\nalfabet = list(\"abjkt  \")\nkasus = [\"\".join(r.choice(alfabet, int(r.integers(1, 9)))) for _ in range(5000)]\nprint(\"lima ribu masukan acak\")\nfor nama, f in [(\"benar\", benar), (\"cacat\", cacat)]:\n    tidak_idem = [k for k in kasus if f(f(k)) != f(k)]\n    spasi = sum(1 for k in kasus if \"  \" in f(k))\n    print(nama, \"| gagal idempoten\", len(tidak_idem), \"| keluaran masih memuat spasi ganda\", spasi, \"| jumlah baris sama\", len([f(k) for k in kasus]) == len(kasus))\n    if tidak_idem:\n        print(\"contoh gagal\", repr(tidak_idem[0]), repr(f(tidak_idem[0])), repr(f(f(tidak_idem[0]))))",
+              "expected_output_note": "lima ribu masukan acak\nbenar | gagal idempoten 0 | keluaran masih memuat spasi ganda 0 | jumlah baris sama True\ncacat | gagal idempoten 114 | keluaran masih memuat spasi ganda 114 | jumlah baris sama True\ncontoh gagal 't    a' 'T  A' 'T A'",
+              "explanation": "Kode membandingkan dua versi fungsi normalisasi nama kota, yang benar dan yang cacat karena hanya mengganti dua spasi berurutan satu kali. Lima ribu masukan acak dari huruf dan spasi dipakai untuk menguji idempotensi, sisa spasi ganda, dan keutuhan jumlah baris."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pengujian\n\nVersi yang benar lolos semua lima ribu masukan. Versi yang cacat gagal idempotensi pada seratus empat belas masukan, tepat sama dengan jumlah keluaran yang masih memuat spasi ganda. Keutuhan jumlah baris lolos pada kedua versi, jadi sifat itu saja tidak menangkap cacatnya. Contoh yang gagal memperlihatkan lintasan: empat spasi berturut turut menjadi dua, lalu pada pemanggilan kedua menjadi satu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pelajaran dari sifat\n\nContoh tetap yang ditulis manusia biasanya memakai satu atau dua spasi dan tidak menyentuh kasus ini. Masukan acak menemukannya dalam hitungan detik. Idempotensi juga berguna secara operasional: transformasi idempoten aman dijalankan ulang pada data yang sudah dibersihkan, sehingga pengulangan pipeline tidak merusak apa pun."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memantau jumlah baris\n\nPemantauan paling murah dan sering paling berguna adalah jumlah baris per jalan. Penurunan mendadak biasanya menandakan sumber yang rusak atau filter yang salah. Namun jumlah baris punya pola mingguan, sehingga aturan yang membandingkan dengan hari kemarin atau pekan lalu secara umum akan memicu alarm palsu."
+            },
+            {
+              "type": "code_example",
+              "filename": "pantau_baris.py",
+              "runnable": true,
+              "code": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(11)\nhari = 35\nn = []\nfor d in range(hari):\n    dasar = 10000 if d % 7 < 5 else 7000\n    n.append(int(r.normal(dasar, dasar * 0.03)))\nn[24] = int(n[24] * 0.4)\ndef aturan_naif(i):\n    return n[i] < 0.8 * statistics.median(n[i - 7:i])\ndef aturan_hari(i):\n    s = [n[j] for j in range(i - 28, i, 7) if j >= 0]\n    return n[i] < 0.8 * statistics.median(s)\nnaif = [i for i in range(7, hari) if aturan_naif(i)]\nhr = [i for i in range(14, hari) if aturan_hari(i)]\nprint(\"hari kerja sekitar sepuluh ribu baris, akhir pekan sekitar tujuh ribu, hari dua puluh empat turun menjadi\", n[24])\nprint(\"aturan median tujuh hari terakhir menandai hari\", naif, \"dengan hari dalam pekan\", [i % 7 for i in naif])\nprint(\"aturan hari yang sama menandai hari\", hr, \"dengan hari dalam pekan\", [i % 7 for i in hr])\nprint(\"hari dua puluh empat termasuk akhir pekan\", 24 % 7 >= 5)",
+              "expected_output_note": "hari kerja sekitar sepuluh ribu baris, akhir pekan sekitar tujuh ribu, hari dua puluh empat turun menjadi 3769\naturan median tujuh hari terakhir menandai hari [12, 13, 19, 20, 24, 26, 27, 33, 34] dengan hari dalam pekan [5, 6, 5, 6, 3, 5, 6, 5, 6]\naturan hari yang sama menandai hari [24] dengan hari dalam pekan [3]\nhari dua puluh empat termasuk akhir pekan False",
+              "explanation": "Kode membuat tiga puluh lima hari jumlah baris dengan sekitar sepuluh ribu pada hari kerja dan sekitar tujuh ribu pada akhir pekan. Pada hari kedua puluh empat jumlahnya dijatuhkan menjadi empat puluh persen. Dua aturan dibandingkan: median tujuh hari terakhir dan median hari yang sama dalam pekan pada pekan pekan sebelumnya, keduanya dengan ambang delapan puluh persen."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa percobaan ulang pada muat penambahan bisa merusak data?",
+            "options": [
+              "Percobaan ulang menghapus data",
+              "Muat yang gagal setelah menulis akan menulis lagi dan menggandakan baris"
+            ],
+            "answer_index": 1,
+            "explanation": "Pada peluang gagal dua puluh persen sekitar dua puluh persen pekerjaan menulis lebih dari sekali.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca aturan",
+          "read_minutes": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca aturan\n\nAturan median tujuh hari terakhir menandai sembilan hari, delapan di antaranya akhir pekan biasa dan hanya satu yang benar benar insiden pada hari kedua puluh empat. Aturan hari yang sama menandai tepat satu hari, yaitu hari kedua puluh empat. Jumlah barisnya turun menjadi sekitar tiga ribu tujuh ratus enam puluh sembilan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengapa ini penting\n\nAlarm palsu yang berulang membuat tim berhenti membaca alarm, sehingga insiden sungguhan lewat. Membandingkan hal yang sebanding, yaitu hari kerja dengan hari kerja, menghilangkan sumber alarm palsu terbesar. Untuk pola yang lebih rumit, seperti hari libur, baseline perlu memperhitungkannya atau mengecualikannya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Orkestrasi dan data\n\nOrkestrasi tidak hanya soal urutan tugas, tetapi juga soal data yang mengalir di antaranya. Tiap tugas sebaiknya membaca masukan dari lokasi yang dinamai dan menulis keluaran ke lokasi lain, sehingga satu tugas dapat dijalankan ulang tanpa mengulang semua tugas sebelumnya. Parameter seperti tanggal proses dilewatkan eksplisit, bukan dibaca dari jam sistem, agar isi ulang data lama menghasilkan hasil yang dapat diulang."
+            },
+            {
+              "type": "text",
+              "markdown": "## Isi ulang\n\nCepat atau lambat kamu perlu mengisi ulang data lama, misalnya setelah memperbaiki bug transformasi. Isi ulang yang sehat memakai tugas yang sama dengan jalan harian, hanya dengan tanggal yang berbeda, dan muat idempoten menimpa hasil lama. Bila isi ulang membutuhkan kode terpisah, ada dua definisi fitur yang bisa berbeda, dan kita kembali ke masalah skew pada pelajaran sebelumnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi, graf tugas hanya sembilan simpul dengan durasi yang dipilih, percobaan ulang diasumsikan gagal bebas satu sama lain padahal gangguan nyata sering berkelompok, dan jumlah baris dibuat dengan musim mingguan yang rapi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: menyalakan percobaan ulang otomatis pada muat yang tidak idempoten; menguji transformasi hanya dengan beberapa contoh tetap; memantau jumlah baris tanpa memperhatikan hari dalam pekan; dan membiarkan graf tugas memiliki siklus tersembunyi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nGraf tugas menentukan urutan, jalur kritis, dan dampak kegagalan. Percobaan ulang butuh muat idempoten. Pengujian berbasis sifat menangkap cacat yang lolos dari contoh tetap. Pemantauan jumlah baris harus membandingkan hari yang sebanding."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang ditunjukkan hasil pengujian sifat pada fungsi cacat?",
+            "options": [
+              "Seratus empat belas masukan melanggar idempotensi walau jumlah baris tetap utuh",
+              "Fungsi benar"
+            ],
+            "answer_index": 0,
+            "explanation": "Satu sifat saja tidak cukup, idempotensi menemukan cacat itu.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H2-05-3-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `peluang_sukses(p_gagal, n_ulang)` yang mengembalikan peluang sukses setelah paling banyak `n_ulang` ulang, yaitu satu dikurangi `p_gagal` pangkat `n_ulang + 1`, dibulatkan empat desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def peluang_sukses(p_gagal, n_ulang):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "peluang_sukses(0.5, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peluang_sukses(0.5, 0) == 0.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "peluang_sukses(0.5, 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peluang_sukses(0.5, 2) == 0.875"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "peluang_sukses(0, 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peluang_sukses(0, 3) == 1.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "peluang_sukses(1, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peluang_sukses(1, 5) == 0.0"
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "peluang_sukses(0.1, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peluang_sukses(0.1, 1) == 0.99"
+              }
+            ]
+          },
+          "hint": "Percobaan pertama dihitung sebagai satu dari ulang tambah satu.",
+          "solution": "def peluang_sukses(p_gagal, n_ulang):\n    return round(1 - p_gagal ** (n_ulang + 1), 4)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-05-3-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `lolos_uji_idempoten(fungsi, data)` yang mengembalikan `True` bila menerapkan `fungsi` dua kali pada `data` menghasilkan hasil yang sama dengan sekali.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def lolos_uji_idempoten(fungsi, data):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "lolos_uji_idempoten(sorted, [3, 1, 2])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert lolos_uji_idempoten(sorted, [3, 1, 2]) is True"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "lolos_uji_idempoten(lambda d: [x + 1 for x in...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert lolos_uji_idempoten(lambda d: [x + 1 for x in d], [1, 2]) is False"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "lolos_uji_idempoten(lambda d: sorted(set(d)),...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert lolos_uji_idempoten(lambda d: sorted(set(d)), [1, 1, 2]) is True"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "lolos_uji_idempoten(lambda d: d, [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert lolos_uji_idempoten(lambda d: d, []) is True"
+              }
+            ]
+          },
+          "hint": "Bandingkan fungsi(fungsi(data)) dengan fungsi(data).",
+          "solution": "def lolos_uji_idempoten(fungsi, data):\n    sekali = fungsi(data)\n    return fungsi(sekali) == sekali",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-05-3-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `urutan_tugas(dep)` untuk kamus nama tugas ke daftar prasyarat.",
+          "note": "Kembalikan daftar urutan eksekusi dengan metode Kahn, memilih tugas siap menurut urutan abjad, atau `None` bila ada siklus.",
+          "filename": "solution.py",
+          "starter_code": "def urutan_tugas(dep):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "urutan_tugas(d)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "d = {\"a\": [], \"b\": [\"a\"], \"c\": [\"a\"], \"d\": [\"b\", \"c\"]}\nassert urutan_tugas(d) == [\"a\", \"b\", \"c\", \"d\"]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "urutan_tugas({\"a\": [\"b\"], \"b\": [\"a\"]})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert urutan_tugas({\"a\": [\"b\"], \"b\": [\"a\"]}) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "urutan_tugas({})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert urutan_tugas({}) == []"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "urutan_tugas({\"x\": []})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert urutan_tugas({\"x\": []}) == [\"x\"]"
+              }
+            ]
+          },
+          "hint": "Hitung derajat masuk, ambil yang nol, lalu kurangi derajat anak anaknya.",
+          "solution": "def urutan_tugas(dep):\n    indeg = {t: len(set(d)) for t, d in dep.items()}\n    anak = {t: [] for t in dep}\n    for t, d in dep.items():\n        for p in set(d):\n            anak[p].append(t)\n    siap = sorted(t for t, v in indeg.items() if v == 0)\n    hasil = []\n    while siap:\n        t = siap.pop(0)\n        hasil.append(t)\n        for c in anak[t]:\n            indeg[c] -= 1\n            if indeg[c] == 0:\n                siap.append(c)\n        siap.sort()\n    if len(hasil) != len(dep):\n        return None\n    return hasil",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-05-3-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `tanda_hari(hitungan, jendela, rasio_min)` yang mengembalikan daftar indeks `i` dari `jendela` sampai akhir tempat `hitungan[i]` lebih kecil dari `rasio_min` kali median `jendela` nilai sebelumnya.",
+          "note": "Impor `statistics` di dalam fungsi.",
+          "filename": "solution.py",
+          "starter_code": "def tanda_hari(hitungan, jendela, rasio_min):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "tanda_hari([100, 100, 100, 100, 50, 100], 3, ...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tanda_hari([100, 100, 100, 100, 50, 100], 3, 0.8) == [4]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "tanda_hari([1, 2], 3, 0.8)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tanda_hari([1, 2], 3, 0.8) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "tanda_hari([100] * 8, 3, 0.8)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tanda_hari([100] * 8, 3, 0.8) == []"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "tanda_hari([0, 0, 0, 0], 3, 0.8)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tanda_hari([0, 0, 0, 0], 3, 0.8) == []"
+              }
+            ]
+          },
+          "hint": "Pakai potongan hitungan[i - jendela:i] untuk median.",
+          "solution": "def tanda_hari(hitungan, jendela, rasio_min):\n    import statistics\n    hasil = []\n    for i in range(jendela, len(hitungan)):\n        m = statistics.median(hitungan[i - jendela:i])\n        if hitungan[i] < rasio_min * m:\n            hasil.append(i)\n    return hasil",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang dihitung oleh jalur kritis?",
+          "code": null,
+          "options": [
+            {
+              "label": "Durasi minimum pipeline bila tugas yang bebas berjalan bersamaan",
+              "description": ""
+            },
+            {
+              "label": "Jumlah semua durasi",
+              "description": ""
+            },
+            {
+              "label": "Tugas yang paling lama gagal",
+              "description": ""
+            },
+            {
+              "label": "Jumlah tugas",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Paling lama berurutan.",
+          "explanation": "Pada contoh jalur kritis tiga puluh satu menit dibanding empat puluh dua menit berurutan."
+        },
+        {
+          "q": "Mengapa percobaan ulang pada muat penambahan bisa merusak data?",
+          "code": null,
+          "options": [
+            {
+              "label": "Muat yang gagal setelah menulis akan menulis lagi dan menggandakan baris",
+              "description": ""
+            },
+            {
+              "label": "Percobaan ulang menghapus data",
+              "description": ""
+            },
+            {
+              "label": "Muat jadi lambat",
+              "description": ""
+            },
+            {
+              "label": "Basis menolak",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Gagal setelah menulis.",
+          "explanation": "Pada peluang gagal dua puluh persen sekitar dua puluh persen pekerjaan menulis lebih dari sekali."
+        },
+        {
+          "q": "Apa yang ditunjukkan hasil pengujian sifat pada fungsi cacat?",
+          "code": null,
+          "options": [
+            {
+              "label": "Seratus empat belas masukan melanggar idempotensi walau jumlah baris tetap utuh",
+              "description": ""
+            },
+            {
+              "label": "Fungsi benar",
+              "description": ""
+            },
+            {
+              "label": "Semua masukan gagal",
+              "description": ""
+            },
+            {
+              "label": "Jumlah baris berubah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Idempotensi.",
+          "explanation": "Satu sifat saja tidak cukup, idempotensi menemukan cacat itu."
+        },
+        {
+          "q": "Mengapa aturan median tujuh hari terakhir menghasilkan alarm palsu?",
+          "code": null,
+          "options": [
+            {
+              "label": "Akhir pekan memang lebih rendah dari median yang dibentuk hari kerja",
+              "description": ""
+            },
+            {
+              "label": "Datanya rusak",
+              "description": ""
+            },
+            {
+              "label": "Ambangnya terlalu tinggi",
+              "description": ""
+            },
+            {
+              "label": "Ada siklus",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Pola mingguan.",
+          "explanation": "Delapan dari sembilan tanda adalah akhir pekan biasa."
+        },
+        {
+          "q": "Apa yang dilakukan pengorkestrasi yang baik terhadap graf bersiklus?",
+          "code": null,
+          "options": [
+            {
+              "label": "Menolaknya sebelum menjalankan apa pun",
+              "description": ""
+            },
+            {
+              "label": "Menjalankan sebagian",
+              "description": ""
+            },
+            {
+              "label": "Mengulang sampai berhasil",
+              "description": ""
+            },
+            {
+              "label": "Mengabaikan siklus",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Tidak ada urutan.",
+          "explanation": "Siklus tidak punya urutan valid dan hanya bisa diperbaiki lewat desain."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menyalakan percobaan ulang otomatis pada muat yang tidak idempoten. Lebih baik: Buat muat idempoten lebih dulu, baru atur percobaan ulang dengan batas kecil dan jeda yang membesar.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menyalakan percobaan ulang otomatis pada muat yang tidak idempoten.",
+          "fix": "Buat muat idempoten lebih dulu, baru atur percobaan ulang dengan batas kecil dan jeda yang membesar."
+        },
+        {
+          "mistake": "Menguji transformasi hanya dengan beberapa contoh tetap.",
+          "fix": "Tambahkan pengujian berbasis sifat pada masukan acak, seperti idempotensi."
+        },
+        {
+          "mistake": "Memantau jumlah baris dengan perbandingan yang mengabaikan hari dalam pekan.",
+          "fix": "Bandingkan dengan median hari yang sama pada pekan pekan sebelumnya."
+        }
+      ],
+      "summary": [
+        "Graf tugas menentukan urutan eksekusi, jalur kritis, dan tugas hilir yang terlewat bila ada yang gagal.",
+        "Percobaan ulang aman hanya bila muat idempoten.",
+        "Pengujian berbasis sifat menemukan cacat seperti ketidakidempotenan pada masukan acak.",
+        "Bandingkan jumlah baris dengan hari yang sebanding agar alarm palsu berkurang."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Orkestrasi, percobaan ulang, pengujian transformasi, dan pemantauan pipeline"
+          },
+          {
+            "type": "text",
+            "source": "Kode mendefinisikan sembilan tugas dengan ketergantungan dan durasi dalam menit, menghitung urutan eksekusi dengan metode Kahn, menghitung jalur kritis, menghitung tugas yang terlewat bila satu tugas gagal, dan memeriksa apa yang terjadi bila ada ketergantungan melingkar."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\ntugas = {\n    \"ambil_pelanggan\": ([], 4),\n    \"ambil_pesanan\": ([], 6),\n    \"bersih_pelanggan\": ([\"ambil_pelanggan\"], 3),\n    \"bersih_pesanan\": ([\"ambil_pesanan\"], 5),\n    \"gabung\": ([\"bersih_pelanggan\", \"bersih_pesanan\"], 8),\n    \"fitur_rfm\": ([\"gabung\"], 7),\n    \"fitur_waktu\": ([\"bersih_pesanan\"], 4),\n    \"validasi\": ([\"fitur_rfm\", \"fitur_waktu\"], 2),\n    \"muat_toko_fitur\": ([\"validasi\"], 3),\n}\ndef urutan(dep):\n    indeg = {t: len(set(d)) for t, d in dep.items()}\n    anak = {t: [] for t in dep}\n    for t, d in dep.items():\n        for p in set(d):\n            anak[p].append(t)\n    siap = sorted(t for t, v in indeg.items() if v == 0)\n    out = []\n    while siap:\n        t = siap.pop(0)\n        out.append(t)\n        for c in sorted(anak[t]):\n            indeg[c] -= 1\n            if indeg[c] == 0:\n                siap.append(c)\n        siap.sort()\n    return out if len(out) == len(dep) else None\ndep = {t: d for t, (d, w) in tugas.items()}\ndur = {t: w for t, (d, w) in tugas.items()}\no = urutan(dep)\nprint(\"urutan eksekusi\", o)\nmulai = {}\nfor t in o:\n    mulai[t] = max([mulai[p] + dur[p] for p in dep[t]], default=0)\nprint(\"total durasi berurutan\", sum(dur.values()), \"menit, jalur kritis\", max(mulai[t] + dur[t] for t in o), \"menit\")\ndef turunan(gagal):\n    hasil = set()\n    ulang = True\n    while ulang:\n        ulang = False\n        for t, d in dep.items():\n            if t not in hasil and t != gagal and (gagal in d or hasil & set(d)):\n                hasil.add(t)\n                ulang = True\n    return hasil\nfor g in [\"ambil_pelanggan\", \"bersih_pesanan\", \"validasi\"]:\n    print(\"bila\", g, \"gagal, tugas yang terlewat\", len(turunan(g)))\ndep2 = dict(dep)\ndep2[\"ambil_pelanggan\"] = [\"muat_toko_fitur\"]\nprint(\"dengan ketergantungan melingkar\", urutan(dep2))"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan dua puluh ribu pekerjaan. Tiap percobaan menulis seratus baris lalu gagal dengan peluang p setelah menulis. Untuk tiga nilai p dan tiga batas ulang, kode menghitung bagian pekerjaan yang akhirnya sukses, rata rata percobaan, rata rata baris tertulis bila muat bersifat penambahan, dan bagian pekerjaan yang menulis lebih dari sekali."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(9)\njobs = 20000\nbaris = 100\nprint(\"tiap percobaan menulis seratus baris lalu gagal dengan peluang p setelah menulis, dua puluh ribu pekerjaan\")\nprint(\"p | maks ulang | sukses | rata rata percobaan | rata rata baris non idempoten | pekerjaan dengan baris ganda | baris idempoten\")\nfor p in [0.05, 0.2, 0.5]:\n    for maks in [0, 1, 3]:\n        sukses = 0\n        coba = 0\n        ganda = 0\n        tulis = 0\n        for _ in range(jobs):\n            a = 0\n            ok = False\n            while a <= maks:\n                a += 1\n                if r.random() >= p:\n                    ok = True\n                    break\n            sukses += int(ok)\n            coba += a\n            tulis += a * baris\n            ganda += int(a > 1)\n        print(p, maks, round(sukses / jobs, 4), round(coba / jobs, 3), round(tulis / jobs, 1), round(ganda / jobs, 4), baris)"
+          },
+          {
+            "type": "text",
+            "source": "Kode membandingkan dua versi fungsi normalisasi nama kota, yang benar dan yang cacat karena hanya mengganti dua spasi berurutan satu kali. Lima ribu masukan acak dari huruf dan spasi dipakai untuk menguji idempotensi, sisa spasi ganda, dan keutuhan jumlah baris."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(10)\ndef benar(s):\n    return \" \".join(s.lower().split()).title()\ndef cacat(s):\n    s = s.strip().title()\n    return s.replace(\"  \", \" \")\nalfabet = list(\"abjkt  \")\nkasus = [\"\".join(r.choice(alfabet, int(r.integers(1, 9)))) for _ in range(5000)]\nprint(\"lima ribu masukan acak\")\nfor nama, f in [(\"benar\", benar), (\"cacat\", cacat)]:\n    tidak_idem = [k for k in kasus if f(f(k)) != f(k)]\n    spasi = sum(1 for k in kasus if \"  \" in f(k))\n    print(nama, \"| gagal idempoten\", len(tidak_idem), \"| keluaran masih memuat spasi ganda\", spasi, \"| jumlah baris sama\", len([f(k) for k in kasus]) == len(kasus))\n    if tidak_idem:\n        print(\"contoh gagal\", repr(tidak_idem[0]), repr(f(tidak_idem[0])), repr(f(f(tidak_idem[0]))))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat tiga puluh lima hari jumlah baris dengan sekitar sepuluh ribu pada hari kerja dan sekitar tujuh ribu pada akhir pekan. Pada hari kedua puluh empat jumlahnya dijatuhkan menjadi empat puluh persen. Dua aturan dibandingkan: median tujuh hari terakhir dan median hari yang sama dalam pekan pada pekan pekan sebelumnya, keduanya dengan ambang delapan puluh persen."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport re\nimport sqlite3\nimport statistics\nimport numpy as np\n\nr = np.random.default_rng(11)\nhari = 35\nn = []\nfor d in range(hari):\n    dasar = 10000 if d % 7 < 5 else 7000\n    n.append(int(r.normal(dasar, dasar * 0.03)))\nn[24] = int(n[24] * 0.4)\ndef aturan_naif(i):\n    return n[i] < 0.8 * statistics.median(n[i - 7:i])\ndef aturan_hari(i):\n    s = [n[j] for j in range(i - 28, i, 7) if j >= 0]\n    return n[i] < 0.8 * statistics.median(s)\nnaif = [i for i in range(7, hari) if aturan_naif(i)]\nhr = [i for i in range(14, hari) if aturan_hari(i)]\nprint(\"hari kerja sekitar sepuluh ribu baris, akhir pekan sekitar tujuh ribu, hari dua puluh empat turun menjadi\", n[24])\nprint(\"aturan median tujuh hari terakhir menandai hari\", naif, \"dengan hari dalam pekan\", [i % 7 for i in naif])\nprint(\"aturan hari yang sama menandai hari\", hr, \"dengan hari dalam pekan\", [i % 7 for i in hr])\nprint(\"hari dua puluh empat termasuk akhir pekan\", 24 % 7 >= 5)"
+          }
+        ]
+      }
+    }
+  ],
+  "video": {
+    "needed": false,
+    "kind": "none",
+    "reason": "Isi modul berupa konsep dan kode yang cukup jelas dalam teks.",
+    "brief": []
+  },
+  "references": [
+    {
+      "book": "Designing Machine Learning Systems (Chip Huyen)",
+      "chapters": "bab 2"
+    }
+  ]
+}

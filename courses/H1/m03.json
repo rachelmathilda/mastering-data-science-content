@@ -1,0 +1,1723 @@
+{
+  "schema_version": 2,
+  "course_id": "H1",
+  "module_no": 3,
+  "title": "Framing masalah ML",
+  "estimated_minutes": 105,
+  "learning_outcomes": [
+    "Memilih jenis tugas dari keputusan dan kapasitas dengan membandingkan framing memakai angka",
+    "Menentukan target, jendela waktu, dan fitur yang jujur terhadap waktu prediksi",
+    "Menggabungkan beberapa tujuan, biaya, dan opsi abstain menjadi aturan keputusan yang tertulis"
+  ],
+  "lesson_count": 3,
+  "exercise_count": 12,
+  "practice_preview": {
+    "lesson_id": "H1-03-1",
+    "exercise_id": "H1-03-1-ex4",
+    "level_label": "Tantangan",
+    "code_preview": "def kardinalitas_label(y):\n    ..."
+  },
+  "lessons": [
+    {
+      "lesson_id": "H1-03-1",
+      "title": "Memilih jenis tugas: klasifikasi, regresi, multilabel, dan peringkat",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menerjemahkan satu keputusan bisnis menjadi beberapa framing tugas yang mungkin",
+        "Membandingkan klasifikasi dan regresi untuk waktu pesan ulang dan nilai pelanggan dengan angka",
+        "Membedakan multilabel dari multikelas pada tiket dengan beberapa kategori",
+        "Menunjukkan bahwa kapasitas tindakan mengubah ukuran yang relevan menjadi kualitas di puncak daftar"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Masalah yang sama, banyak framing",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Masalah yang sama, banyak framing\n\nFraming masalah berarti memutuskan apa yang diprediksi model dan dalam bentuk apa. Satu keputusan bisnis hampir selalu bisa dirumuskan dengan lebih dari satu cara. Pertanyaan seperti pelanggan mana yang perlu dihubungi bulan ini dapat menjadi klasifikasi pemesan atau bukan, regresi waktu sampai pesan ulang, atau peringkat pelanggan menurut nilai harapan. Pelajaran ini membandingkan framing tersebut dengan angka pada data simulasi, agar pilihannya didasarkan pada bukti dan bukan kebiasaan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mulai dari keputusan\n\nTitik awal yang sehat adalah keputusan yang akan diambil orang atau sistem, bukan algoritma. Tanyakan siapa yang bertindak, tindakan apa yang tersedia, seberapa sering, dan berapa banyak yang sanggup ditangani. Jawaban atas pertanyaan itu menentukan bentuk keluaran model: satu angka peluang, satu angka nilai, sebuah daftar berurutan, atau sekumpulan label. Algoritma dipilih belakangan."
+            },
+            {
+              "type": "code_example",
+              "filename": "klasifikasi_atau_regresi.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nXtr, Ttr = buat_pelanggan(1)\nXte, Tte = buat_pelanggan(2)\ny30tr = (Ttr <= 30).astype(int)\ny30te = (Tte <= 30).astype(int)\nclf = LogisticRegression(max_iter=1000).fit(Xtr, y30tr)\ns_cls = clf.predict_proba(Xte)[:, 1]\nreg = LinearRegression().fit(Xtr, np.log(np.minimum(Ttr, 90)))\ns_reg = -reg.predict(Xte)\nprint(\"porsi memesan dalam tiga puluh hari\", round(float(y30te.mean()), 3), \"porsi tak memesan dalam sembilan puluh hari\", round(float((Tte > 90).mean()), 3))\nfor nama, s in ((\"klasifikasi tiga puluh hari\", s_cls), (\"regresi log waktu terpotong sembilan puluh hari\", s_reg)):\n    top = np.argsort(-s)[: len(s) // 10]\n    print(nama, \"AUC untuk tiga puluh hari\", round(float(roc_auc_score(y30te, s)), 4), \"porsi pemesan di sepuluh persen teratas\", round(float(y30te[top].mean()), 3), \"korelasi peringkat dengan waktu sebenarnya\", round(-spear(s, np.minimum(Tte, 90)), 3))",
+              "expected_output_note": "porsi memesan dalam tiga puluh hari 0.683 porsi tak memesan dalam sembilan puluh hari 0.091\nklasifikasi tiga puluh hari AUC untuk tiga puluh hari 0.8082 porsi pemesan di sepuluh persen teratas 0.988 korelasi peringkat dengan waktu sebenarnya 0.561\nregresi log waktu terpotong sembilan puluh hari AUC untuk tiga puluh hari 0.8086 porsi pemesan di sepuluh persen teratas 0.988 korelasi peringkat dengan waktu sebenarnya 0.561",
+              "explanation": "Kode mensimulasikan waktu pesan ulang pelanggan dengan laju yang bergantung pada tiga sinyal, lalu membandingkan dua framing: klasifikasi apakah pelanggan memesan dalam tiga puluh hari, dan regresi pada logaritma waktu yang dipotong di sembilan puluh hari. Keduanya dinilai pada pertanyaan yang sama: siapa yang memesan dalam tiga puluh hari."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca dua framing waktu\n\nPorsi pelanggan yang memesan dalam tiga puluh hari adalah nol koma enam delapan tiga, dan porsi yang tidak memesan sama sekali dalam sembilan puluh hari adalah nol koma nol sembilan satu. Klasifikasi mencapai AUC nol koma delapan nol delapan dua dan regresi nol koma delapan nol delapan enam, selisih yang sangat kecil. Porsi pemesan di sepuluh persen teratas sama persis, yaitu nol koma sembilan delapan delapan, dan korelasi peringkat dengan waktu sebenarnya sama, sekitar nol koma lima enam satu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Apa artinya\n\nPada data ini, dua framing menghasilkan urutan pelanggan yang hampir identik, karena kedua model membaca sinyal yang sama dari tiga fitur yang sama. Pilihan antara keduanya lebih ditentukan oleh hal lain: regresi memberi tahu kapan, klasifikasi memberi tahu apakah dalam jendela tertentu. Bila keputusan bisnis butuh perkiraan waktu, regresi lebih cocok. Bila cukup tahu apakah dalam jendela, klasifikasi lebih sederhana untuk dijelaskan dan dipantau."
+            },
+            {
+              "type": "text",
+              "markdown": "## Nilai kontinu dan binning\n\nGodaan lain adalah mengubah target kontinu menjadi kelas, misalnya nilai pelanggan rendah, sedang, tinggi, agar terasa lebih mudah. Pembagian kelas membuang informasi di dalam tiap kelas. Apakah kerugiannya besar bergantung pada keputusan. Bila keputusan hanya menanyakan siapa yang masuk sepuluh persen teratas, kehilangan itu bisa kecil. Bila keputusan menghitung uang dari nilai, kehilangan itu terasa."
+            },
+            {
+              "type": "code_example",
+              "filename": "binning_target.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nr = np.random.default_rng(3)\nn = 8000\nX = r.normal(0, 1, (n, 3))\nltv = np.exp(0.6 * X[:, 0] + 0.4 * X[:, 1] + r.normal(0, 0.8, n)) * 100000\nidx = np.arange(n) < 5000\nreg = LinearRegression().fit(X[idx], np.log(ltv[idx]))\ns_reg = reg.predict(X[~idx])\nq = np.quantile(ltv[idx], [1 / 3, 2 / 3])\nkelas = np.searchsorted(q, ltv)\nclf = LogisticRegression(max_iter=1000).fit(X[idx], kelas[idx])\npr = clf.predict_proba(X[~idx])\ns_cls = pr[:, 2] - pr[:, 0]\nyt = ltv[~idx]\ntop = lambda s: np.argsort(-s)[: len(s) // 10]\nbenar = set(np.argsort(-yt)[: len(yt) // 10].tolist())\nprint(\"nilai seumur hidup kontinu: regresi lawan klasifikasi tiga kelas\")\nfor nama, s in ((\"regresi log\", s_reg), (\"klasifikasi tiga kelas\", s_cls)):\n    t = top(s)\n    print(nama, \"korelasi peringkat dengan nilai sebenarnya\", round(spear(s, yt), 3), \"irisan dengan sepuluh persen teratas sebenarnya\", round(len(benar & set(t.tolist())) / len(t), 3), \"nilai rata rata terpilih\", round(float(yt[t].mean())))\nprint(\"nilai rata rata sepuluh persen teratas sebenarnya\", round(float(yt[np.argsort(-yt)[: len(yt) // 10]].mean())), \"nilai rata rata seluruhnya\", round(float(yt.mean())))",
+              "expected_output_note": "nilai seumur hidup kontinu: regresi lawan klasifikasi tiga kelas\nregresi log korelasi peringkat dengan nilai sebenarnya 0.638 irisan dengan sepuluh persen teratas sebenarnya 0.49 nilai rata rata terpilih 559830\nklasifikasi tiga kelas korelasi peringkat dengan nilai sebenarnya 0.638 irisan dengan sepuluh persen teratas sebenarnya 0.5 nilai rata rata terpilih 563563\nnilai rata rata sepuluh persen teratas sebenarnya 764014 nilai rata rata seluruhnya 180318",
+              "explanation": "Kode mensimulasikan nilai seumur hidup pelanggan yang kontinu dan bersebaran lebar. Satu model adalah regresi pada logaritma nilai, model lain adalah klasifikasi tiga kelas dengan batas pada sepertiga dan dua pertiga. Keduanya dipakai memilih sepuluh persen pelanggan teratas, lalu dibandingkan dengan sepuluh persen teratas yang sebenarnya."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang ditunjukkan AUC klasifikasi dan regresi waktu pada contoh pertama?",
+            "options": [
+              "Keduanya menghasilkan urutan hampir identik pada data itu",
+              "Regresi selalu jauh lebih baik"
+            ],
+            "answer_index": 0,
+            "explanation": "AUC sekitar nol koma delapan nol delapan dua lawan nol koma delapan nol delapan enam.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca binning",
+          "read_minutes": 4,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca binning\n\nKorelasi peringkat kedua model dengan nilai sebenarnya sama, sekitar nol koma enam tiga delapan. Irisan dengan sepuluh persen teratas sebenarnya adalah nol koma empat sembilan untuk regresi dan nol koma lima untuk klasifikasi. Nilai rata rata pelanggan terpilih sekitar lima ratus enam puluh ribu untuk regresi dan lima ratus enam puluh tiga ribu untuk klasifikasi, sedangkan sepuluh persen teratas sebenarnya bernilai rata rata sekitar tujuh ratus enam puluh empat ribu dan seluruh pelanggan sekitar seratus delapan puluh ribu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Dua pelajaran dari angka itu\n\nPertama, untuk memilih puncak daftar, membagi menjadi tiga kelas hampir tidak merugikan pada data ini. Kedua, kedua cara hanya menangkap sekitar separuh pelanggan terbaik karena nilai pelanggan sangat dipengaruhi kebisingan yang tidak terlihat dari fitur. Framing yang lebih pintar tidak dapat menciptakan sinyal yang tidak ada dalam data. Batas ini perlu dikatakan terang terangan kepada pemangku kepentingan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Banyak label sekaligus\n\nKasus lain: sebuah tiket dapat termasuk beberapa kategori sekaligus, misalnya tagihan dan akses akun. Bila tiap tiket dipaksa satu kategori, kita membuang kenyataan bahwa sebagian tiket punya lebih dari satu. Framing multilabel memperlakukan tiap kategori sebagai pertanyaan ya atau tidak tersendiri. Framing multikelas memilih satu kategori dominan. Perbedaan ini mengubah apa arti benar."
+            },
+            {
+              "type": "code_example",
+              "filename": "multilabel_multikelas.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nfrom sklearn.multiclass import OneVsRestClassifier\nr = np.random.default_rng(5)\nn = 12000\nX = r.normal(0, 1, (n, 3))\nW = np.array([[1.2, 0.0, 0.3], [0.0, 1.1, 0.2], [0.4, 0.4, 0.0], [-0.3, 0.2, 1.0]])\nb = np.array([-1.0, -1.2, -1.5, -1.3])\nlogit = X @ W.T + b\nY = (r.random((n, 4)) < sig(logit)).astype(int)\nadaLabel = Y.sum(1) > 0\nidx = np.arange(n) < 8000\nprint(\"empat kategori tiket, porsi tiket dengan lebih dari satu kategori\", round(float((Y.sum(1) > 1).mean()), 3), \"dengan nol kategori\", round(float((Y.sum(1) == 0).mean()), 3), \"rata rata kategori per tiket\", round(float(Y.sum(1).mean()), 3))\novr = OneVsRestClassifier(LogisticRegression(max_iter=1000)).fit(X[idx], Y[idx])\nP = ovr.predict(X[~idx])\nYt = Y[~idx]\nprint(\"multilabel OvR: akurasi per elemen label\", round(float((P == Yt).mean()), 3), \"kecocokan tepat\", round(float((P == Yt).all(1).mean()), 3), \"recall label\", round(float((P[Yt == 1] == 1).mean()), 3))\ndom = np.where(Y.sum(1) > 0, np.argmax(np.where(Y == 1, logit, -9), axis=1), 4)\nmc = LogisticRegression(max_iter=1000).fit(X[idx], dom[idx])\npm = mc.predict(X[~idx])\nPm = np.zeros_like(Yt)\nfor i, c in enumerate(pm):\n    if c < 4:\n        Pm[i, c] = 1\nprint(\"multikelas satu label dominan: akurasi per elemen label\", round(float((Pm == Yt).mean()), 3), \"kecocokan tepat\", round(float((Pm == Yt).all(1).mean()), 3), \"recall label\", round(float((Pm[Yt == 1] == 1).mean()), 3))",
+              "expected_output_note": "empat kategori tiket, porsi tiket dengan lebih dari satu kategori 0.283 dengan nol kategori 0.317 rata rata kategori per tiket 1.04\nmultilabel OvR: akurasi per elemen label 0.773 kecocokan tepat 0.367 recall label 0.278\nmultikelas satu label dominan: akurasi per elemen label 0.765 kecocokan tepat 0.352 recall label 0.331",
+              "explanation": "Kode mensimulasikan empat kategori tiket yang saling tidak eksklusif. Satu pendekatan memakai satu regresi logistik per kategori, yaitu multilabel, dan pendekatan lain memakai satu model multikelas untuk kategori dominan atau tanpa kategori. Keduanya dinilai pada label lengkap dengan tiga ukuran."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca multilabel\n\nSekitar nol koma dua delapan tiga tiket punya lebih dari satu kategori dan sekitar nol koma tiga satu tujuh tidak punya kategori sama sekali, dengan rata rata sekitar satu koma nol empat kategori per tiket. Multilabel mendapat akurasi per elemen nol koma tujuh tujuh tiga, kecocokan tepat nol koma tiga enam tujuh, dan recall label nol koma dua tujuh delapan. Multikelas mendapat nol koma tujuh enam lima, nol koma tiga lima dua, dan recall nol koma tiga tiga satu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Hati hati menafsirkan\n\nMultilabel unggul tipis pada akurasi per elemen dan kecocokan tepat, tetapi recall label justru lebih rendah dari multikelas. Penyebabnya ambang: tiap model biner memprediksi positif hanya bila peluangnya di atas nol koma lima, dan kategori yang jarang jarang melewatinya. Ini mengingatkan bahwa perbandingan framing juga bergantung pada ambang. Selisih sekecil ini pada satu simulasi tidak cukup untuk menyatakan satu framing menang."
+            },
+            {
+              "type": "text",
+              "markdown": "## Peringkat dan kapasitas\n\nFraming keempat muncul ketika tindakan terbatas, misalnya tim hanya dapat menghubungi lima persen tiket. Yang penting bukan akurasi di seluruh data, melainkan seberapa bersih puncak daftar. Ukuran yang cocok adalah presisi di k teratas dan jumlah kasus positif yang tertangkap dalam k itu. Akurasi keseluruhan hampir tidak berhubungan dengan keduanya."
+            },
+            {
+              "type": "code_example",
+              "filename": "kapasitas_terbatas.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\ndef buat(benih, n=10000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    y = (r.random(n) < sig(-1.5 + 1.4 * X[:, 0] + 1.8 * ((X[:, 1] > 0.5) & (X[:, 2] > 0.5)))).astype(int)\n    return X, y\nXtr, ytr = buat(1)\nXte, yte = buat(2)\nmodel = [(\"regresi logistik\", LogisticRegression(max_iter=1000)), (\"pohon kedalaman tiga\", DecisionTreeClassifier(max_depth=3, random_state=0)), (\"boosting\", GradientBoostingClassifier(random_state=0))]\nprint(\"porsi positif\", round(float(yte.mean()), 3), \"kapasitas tindak lima persen dari tiket\")\nfor nama, m in model:\n    m.fit(Xtr, ytr)\n    p = m.predict_proba(Xte)[:, 1]\n    k = len(yte) // 20\n    top = np.argsort(-p)[:k]\n    print(nama, \"akurasi\", round(float((m.predict(Xte) == yte).mean()), 4), \"AUC\", round(float(roc_auc_score(yte, p)), 4), \"presisi di lima persen teratas\", round(float(yte[top].mean()), 3), \"nilai tertangkap dari positif\", round(float(yte[top].sum() / yte.sum()), 3))",
+              "expected_output_note": "porsi positif 0.283 kapasitas tindak lima persen dari tiket\nregresi logistik akurasi 0.7736 AUC 0.8002 presisi di lima persen teratas 0.804 nilai tertangkap dari positif 0.142\npohon kedalaman tiga akurasi 0.7691 AUC 0.7848 presisi di lima persen teratas 0.8 nilai tertangkap dari positif 0.141\nboosting akurasi 0.7835 AUC 0.8123 presisi di lima persen teratas 0.842 nilai tertangkap dari positif 0.149",
+              "explanation": "Kode melatih tiga model pada data dengan interaksi antara dua fitur: regresi logistik, pohon kedalaman tiga, dan boosting. Selain akurasi dan AUC, kode menghitung presisi di lima persen teratas dan porsi kasus positif yang tertangkap bila hanya lima persen tiket yang boleh ditindak."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang hilang bila target kontinu dibagi menjadi tiga kelas?",
+            "options": [
+              "Semua informasi",
+              "Informasi di dalam tiap kelas"
+            ],
+            "answer_index": 1,
+            "explanation": "Pada contoh, kerugiannya kecil untuk memilih puncak daftar, tetapi tidak nol untuk keputusan yang menghitung uang.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca kapasitas",
+          "read_minutes": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca kapasitas\n\nPorsi positif adalah nol koma dua delapan tiga. Akurasi ketiga model berkisar nol koma tujuh enam sembilan satu sampai nol koma tujuh delapan tiga lima dan AUC dari nol koma tujuh delapan empat delapan sampai nol koma delapan satu dua tiga. Presisi di lima persen teratas nol koma delapan nol empat, nol koma delapan, dan nol koma delapan empat dua. Kasus positif tertangkap sekitar nol koma satu empat dua, nol koma satu empat satu, dan nol koma satu empat sembilan dari seluruh positif."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas atas yang sering terlupa\n\nBila hanya lima persen tiket boleh ditindak dan porsi positif nol koma dua delapan tiga, maka paling banyak sekitar delapan belas persen dari seluruh kasus positif dapat tertangkap, sebesar lima per dua puluh delapan koma tiga. Model terbaik menangkap sekitar lima belas persen, jadi jaraknya ke batas atas tidak jauh. Kapasitaslah yang membatasi, bukan model. Menambah akurasi model tidak banyak membantu, sedangkan menambah kapasitas akan membantu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Peta pilihan\n\nRingkasnya: bila keputusan biner dan kapasitas longgar, klasifikasi dengan ambang. Bila kapasitas terbatas, peringkat dan ukuran di k teratas. Bila nilai kontinu menentukan keputusan, regresi. Bila banyak kategori tidak eksklusif, multilabel. Peta ini bukan hukum; pada data pertama tadi dua framing memberi urutan sama, jadi uji beberapa framing dengan murah sebelum menginvestasikan banyak."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dengan tiga sinyal dan bentuk hubungan yang saya pilih, sehingga selisih kecil antar framing tidak menjamin hal yang sama pada data nyata. Yang dimaksud untuk dipetik adalah cara membandingkan, bukan peringkat framing."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: memilih algoritma sebelum menyepakati keputusan; membagi target kontinu menjadi kelas tanpa mengukur kerugiannya; memaksa satu label pada data yang jelas punya beberapa; dan menilai dengan akurasi keseluruhan padahal kapasitas tindakan terbatas."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nFraming ditentukan oleh keputusan. Klasifikasi dan regresi bisa menghasilkan urutan hampir sama. Binning target mungkin hampir tidak merugikan untuk memilih puncak daftar. Multilabel dan multikelas mengukur hal berbeda. Kapasitas terbatas membuat kualitas di puncak daftar menjadi ukuran utama."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa recall label multilabel bisa lebih rendah daripada multikelas pada contoh?",
+            "options": [
+              "Ambang nol koma lima jarang dilewati kategori yang jarang",
+              "Multilabel selalu lebih buruk"
+            ],
+            "answer_index": 0,
+            "explanation": "Multilabel punya recall sekitar nol koma dua tujuh delapan lawan nol koma tiga tiga satu.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H1-03-1-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `bagi_kelas(nilai, batas)` yang mengembalikan indeks kelas tiap nilai.",
+          "note": "Batas diurutkan menaik, nilai di bawah batas pertama berkelas nol, dan nilai yang sama dengan sebuah batas masuk kelas di atasnya. Pakai `bisect_right` dari modul `bisect`.",
+          "filename": "solution.py",
+          "starter_code": "def bagi_kelas(nilai, batas):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bagi_kelas([1, 5, 10, 3], [2, 6])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagi_kelas([1, 5, 10, 3], [2, 6]) == [0, 1, 2, 1]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bagi_kelas([], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagi_kelas([], [1]) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bagi_kelas([2, 6], [2, 6])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagi_kelas([2, 6], [2, 6]) == [1, 2]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "bagi_kelas([0], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bagi_kelas([0], []) == [0]"
+              }
+            ]
+          },
+          "hint": "bisect_right memberi jumlah batas yang kurang dari atau sama dengan nilai.",
+          "solution": "def bagi_kelas(nilai, batas):\n    from bisect import bisect_right\n    return [bisect_right(batas, v) for v in nilai]",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-03-1-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `precision_di_k(skor, y, k)` yang memilih k indeks dengan skor terbesar dan mengembalikan porsi positif di antaranya dibulatkan tiga desimal.",
+          "note": "Bila skor sama, indeks lebih kecil didahulukan. Bila k nol atau kurang kembalikan `0.0`, dan bila k lebih besar dari panjang daftar pakai panjang daftar.",
+          "filename": "solution.py",
+          "starter_code": "def precision_di_k(skor, y, k):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "precision_di_k([0.9, 0.8, 0.3], [1, 0, 1], 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert precision_di_k([0.9, 0.8, 0.3], [1, 0, 1], 2) == 0.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "precision_di_k([0.5, 0.5], [0, 1], 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert precision_di_k([0.5, 0.5], [0, 1], 1) == 0.0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "precision_di_k([0.5], [1], 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert precision_di_k([0.5], [1], 0) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "precision_di_k([0.9], [1], 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert precision_di_k([0.9], [1], 5) == 1.0"
+              }
+            ]
+          },
+          "hint": "Urutkan indeks menurut skor menurun lalu indeks menaik, ambil k pertama.",
+          "solution": "def precision_di_k(skor, y, k):\n    k = min(k, len(skor))\n    if k <= 0:\n        return 0.0\n    urut = sorted(range(len(skor)), key=lambda i: (-skor[i], i))[:k]\n    return round(sum(y[i] for i in urut) / k, 3)",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-03-1-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `hamming_akurasi(y_benar, y_pred)` untuk daftar baris label biner.",
+          "note": "Kembalikan porsi elemen yang sama di seluruh baris dibulatkan tiga desimal, atau `None` bila tidak ada elemen.",
+          "filename": "solution.py",
+          "starter_code": "def hamming_akurasi(y_benar, y_pred):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "hamming_akurasi([[1, 0], [0, 1]], [[1, 1], [0...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hamming_akurasi([[1, 0], [0, 1]], [[1, 1], [0, 1]]) == 0.75"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "hamming_akurasi([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hamming_akurasi([], []) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "hamming_akurasi([[1, 1]], [[0, 0]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hamming_akurasi([[1, 1]], [[0, 0]]) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "hamming_akurasi([[1, 0, 1]], [[1, 0, 1]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hamming_akurasi([[1, 0, 1]], [[1, 0, 1]]) == 1.0"
+              }
+            ]
+          },
+          "hint": "Hitung elemen yang cocok lalu bagi dengan jumlah semua elemen.",
+          "solution": "def hamming_akurasi(y_benar, y_pred):\n    total = sum(len(r) for r in y_benar)\n    if total == 0:\n        return None\n    cocok = sum(1 for a, b in zip(y_benar, y_pred) for u, v in zip(a, b) if u == v)\n    return round(cocok / total, 3)",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-03-1-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `kardinalitas_label(y)` yang mengembalikan rata rata jumlah label bernilai satu per baris dibulatkan tiga desimal, atau `None` bila `y` kosong.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def kardinalitas_label(y):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "kardinalitas_label([[1, 1, 0], [0, 0, 0]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kardinalitas_label([[1, 1, 0], [0, 0, 0]]) == 1.0"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "kardinalitas_label([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kardinalitas_label([]) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "kardinalitas_label([[1, 1]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kardinalitas_label([[1, 1]]) == 2.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "kardinalitas_label([[1, 0], [1, 0], [0, 0]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert kardinalitas_label([[1, 0], [1, 0], [0, 0]]) == 0.667"
+              }
+            ]
+          },
+          "hint": "Jumlahkan tiap baris, lalu rata ratakan.",
+          "solution": "def kardinalitas_label(y):\n    if not y:\n        return None\n    return round(sum(sum(r) for r in y) / len(y), 3)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang ditunjukkan AUC klasifikasi dan regresi waktu pada contoh pertama?",
+          "code": null,
+          "options": [
+            {
+              "label": "Keduanya menghasilkan urutan hampir identik pada data itu",
+              "description": ""
+            },
+            {
+              "label": "Regresi selalu jauh lebih baik",
+              "description": ""
+            },
+            {
+              "label": "Klasifikasi selalu jauh lebih baik",
+              "description": ""
+            },
+            {
+              "label": "Keduanya tidak berguna",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Selisih kecil.",
+          "explanation": "AUC sekitar nol koma delapan nol delapan dua lawan nol koma delapan nol delapan enam."
+        },
+        {
+          "q": "Apa yang hilang bila target kontinu dibagi menjadi tiga kelas?",
+          "code": null,
+          "options": [
+            {
+              "label": "Informasi di dalam tiap kelas",
+              "description": ""
+            },
+            {
+              "label": "Semua informasi",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada apa apa",
+              "description": ""
+            },
+            {
+              "label": "Hanya nama kolom",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Di dalam kelas.",
+          "explanation": "Pada contoh, kerugiannya kecil untuk memilih puncak daftar, tetapi tidak nol untuk keputusan yang menghitung uang."
+        },
+        {
+          "q": "Mengapa recall label multilabel bisa lebih rendah daripada multikelas pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Ambang nol koma lima jarang dilewati kategori yang jarang",
+              "description": ""
+            },
+            {
+              "label": "Multilabel selalu lebih buruk",
+              "description": ""
+            },
+            {
+              "label": "Data berbeda",
+              "description": ""
+            },
+            {
+              "label": "Recall tidak bisa dihitung",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Ambang.",
+          "explanation": "Multilabel punya recall sekitar nol koma dua tujuh delapan lawan nol koma tiga tiga satu."
+        },
+        {
+          "q": "Apa batas atas kasus positif yang tertangkap bila kapasitas lima persen dan porsi positif nol koma dua delapan tiga?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar delapan belas persen",
+              "description": ""
+            },
+            {
+              "label": "Seratus persen",
+              "description": ""
+            },
+            {
+              "label": "Lima puluh persen",
+              "description": ""
+            },
+            {
+              "label": "Nol persen",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bagi kapasitas dengan porsi positif.",
+          "explanation": "Lima persen dibagi nol koma dua delapan tiga memberi sekitar nol koma satu tujuh tujuh."
+        },
+        {
+          "q": "Ukuran apa yang paling relevan saat hanya sebagian kecil kasus dapat ditindak?",
+          "code": null,
+          "options": [
+            {
+              "label": "Presisi di k teratas",
+              "description": ""
+            },
+            {
+              "label": "Akurasi keseluruhan",
+              "description": ""
+            },
+            {
+              "label": "Jumlah fitur",
+              "description": ""
+            },
+            {
+              "label": "Waktu pelatihan",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Puncak daftar.",
+          "explanation": "Yang menentukan nilai adalah kebersihan puncak daftar."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Memilih algoritma sebelum menyepakati keputusan dan tindakan yang tersedia. Lebih baik: Tuliskan keputusan, pelaku, tindakan, dan kapasitas terlebih dahulu.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Memilih algoritma sebelum menyepakati keputusan dan tindakan yang tersedia.",
+          "fix": "Tuliskan keputusan, pelaku, tindakan, dan kapasitas terlebih dahulu."
+        },
+        {
+          "mistake": "Membagi target kontinu menjadi kelas tanpa mengukur kerugiannya.",
+          "fix": "Bandingkan regresi dan klasifikasi pada ukuran yang sama dengan keputusan."
+        },
+        {
+          "mistake": "Menilai dengan akurasi keseluruhan saat kapasitas tindakan terbatas.",
+          "fix": "Pakai presisi di k teratas dan jumlah kasus yang tertangkap dalam kapasitas."
+        }
+      ],
+      "summary": [
+        "Mulai dari keputusan dan kapasitas, bukan dari algoritma.",
+        "Klasifikasi dan regresi dapat menghasilkan urutan yang hampir sama, jadi bandingkan pada ukuran keputusan.",
+        "Multilabel dan multikelas mengukur hal berbeda dan bergantung pada ambang.",
+        "Kapasitas tindakan membatasi nilai, jadi ukur kualitas di puncak daftar."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Memilih jenis tugas: klasifikasi, regresi, multilabel, dan peringkat"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan waktu pesan ulang pelanggan dengan laju yang bergantung pada tiga sinyal, lalu membandingkan dua framing: klasifikasi apakah pelanggan memesan dalam tiga puluh hari, dan regresi pada logaritma waktu yang dipotong di sembilan puluh hari. Keduanya dinilai pada pertanyaan yang sama: siapa yang memesan dalam tiga puluh hari."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nXtr, Ttr = buat_pelanggan(1)\nXte, Tte = buat_pelanggan(2)\ny30tr = (Ttr <= 30).astype(int)\ny30te = (Tte <= 30).astype(int)\nclf = LogisticRegression(max_iter=1000).fit(Xtr, y30tr)\ns_cls = clf.predict_proba(Xte)[:, 1]\nreg = LinearRegression().fit(Xtr, np.log(np.minimum(Ttr, 90)))\ns_reg = -reg.predict(Xte)\nprint(\"porsi memesan dalam tiga puluh hari\", round(float(y30te.mean()), 3), \"porsi tak memesan dalam sembilan puluh hari\", round(float((Tte > 90).mean()), 3))\nfor nama, s in ((\"klasifikasi tiga puluh hari\", s_cls), (\"regresi log waktu terpotong sembilan puluh hari\", s_reg)):\n    top = np.argsort(-s)[: len(s) // 10]\n    print(nama, \"AUC untuk tiga puluh hari\", round(float(roc_auc_score(y30te, s)), 4), \"porsi pemesan di sepuluh persen teratas\", round(float(y30te[top].mean()), 3), \"korelasi peringkat dengan waktu sebenarnya\", round(-spear(s, np.minimum(Tte, 90)), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan nilai seumur hidup pelanggan yang kontinu dan bersebaran lebar. Satu model adalah regresi pada logaritma nilai, model lain adalah klasifikasi tiga kelas dengan batas pada sepertiga dan dua pertiga. Keduanya dipakai memilih sepuluh persen pelanggan teratas, lalu dibandingkan dengan sepuluh persen teratas yang sebenarnya."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nr = np.random.default_rng(3)\nn = 8000\nX = r.normal(0, 1, (n, 3))\nltv = np.exp(0.6 * X[:, 0] + 0.4 * X[:, 1] + r.normal(0, 0.8, n)) * 100000\nidx = np.arange(n) < 5000\nreg = LinearRegression().fit(X[idx], np.log(ltv[idx]))\ns_reg = reg.predict(X[~idx])\nq = np.quantile(ltv[idx], [1 / 3, 2 / 3])\nkelas = np.searchsorted(q, ltv)\nclf = LogisticRegression(max_iter=1000).fit(X[idx], kelas[idx])\npr = clf.predict_proba(X[~idx])\ns_cls = pr[:, 2] - pr[:, 0]\nyt = ltv[~idx]\ntop = lambda s: np.argsort(-s)[: len(s) // 10]\nbenar = set(np.argsort(-yt)[: len(yt) // 10].tolist())\nprint(\"nilai seumur hidup kontinu: regresi lawan klasifikasi tiga kelas\")\nfor nama, s in ((\"regresi log\", s_reg), (\"klasifikasi tiga kelas\", s_cls)):\n    t = top(s)\n    print(nama, \"korelasi peringkat dengan nilai sebenarnya\", round(spear(s, yt), 3), \"irisan dengan sepuluh persen teratas sebenarnya\", round(len(benar & set(t.tolist())) / len(t), 3), \"nilai rata rata terpilih\", round(float(yt[t].mean())))\nprint(\"nilai rata rata sepuluh persen teratas sebenarnya\", round(float(yt[np.argsort(-yt)[: len(yt) // 10]].mean())), \"nilai rata rata seluruhnya\", round(float(yt.mean())))"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan empat kategori tiket yang saling tidak eksklusif. Satu pendekatan memakai satu regresi logistik per kategori, yaitu multilabel, dan pendekatan lain memakai satu model multikelas untuk kategori dominan atau tanpa kategori. Keduanya dinilai pada label lengkap dengan tiga ukuran."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nfrom sklearn.multiclass import OneVsRestClassifier\nr = np.random.default_rng(5)\nn = 12000\nX = r.normal(0, 1, (n, 3))\nW = np.array([[1.2, 0.0, 0.3], [0.0, 1.1, 0.2], [0.4, 0.4, 0.0], [-0.3, 0.2, 1.0]])\nb = np.array([-1.0, -1.2, -1.5, -1.3])\nlogit = X @ W.T + b\nY = (r.random((n, 4)) < sig(logit)).astype(int)\nadaLabel = Y.sum(1) > 0\nidx = np.arange(n) < 8000\nprint(\"empat kategori tiket, porsi tiket dengan lebih dari satu kategori\", round(float((Y.sum(1) > 1).mean()), 3), \"dengan nol kategori\", round(float((Y.sum(1) == 0).mean()), 3), \"rata rata kategori per tiket\", round(float(Y.sum(1).mean()), 3))\novr = OneVsRestClassifier(LogisticRegression(max_iter=1000)).fit(X[idx], Y[idx])\nP = ovr.predict(X[~idx])\nYt = Y[~idx]\nprint(\"multilabel OvR: akurasi per elemen label\", round(float((P == Yt).mean()), 3), \"kecocokan tepat\", round(float((P == Yt).all(1).mean()), 3), \"recall label\", round(float((P[Yt == 1] == 1).mean()), 3))\ndom = np.where(Y.sum(1) > 0, np.argmax(np.where(Y == 1, logit, -9), axis=1), 4)\nmc = LogisticRegression(max_iter=1000).fit(X[idx], dom[idx])\npm = mc.predict(X[~idx])\nPm = np.zeros_like(Yt)\nfor i, c in enumerate(pm):\n    if c < 4:\n        Pm[i, c] = 1\nprint(\"multikelas satu label dominan: akurasi per elemen label\", round(float((Pm == Yt).mean()), 3), \"kecocokan tepat\", round(float((Pm == Yt).all(1).mean()), 3), \"recall label\", round(float((Pm[Yt == 1] == 1).mean()), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih tiga model pada data dengan interaksi antara dua fitur: regresi logistik, pohon kedalaman tiga, dan boosting. Selain akurasi dan AUC, kode menghitung presisi di lima persen teratas dan porsi kasus positif yang tertangkap bila hanya lima persen tiket yang boleh ditindak."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\ndef buat(benih, n=10000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    y = (r.random(n) < sig(-1.5 + 1.4 * X[:, 0] + 1.8 * ((X[:, 1] > 0.5) & (X[:, 2] > 0.5)))).astype(int)\n    return X, y\nXtr, ytr = buat(1)\nXte, yte = buat(2)\nmodel = [(\"regresi logistik\", LogisticRegression(max_iter=1000)), (\"pohon kedalaman tiga\", DecisionTreeClassifier(max_depth=3, random_state=0)), (\"boosting\", GradientBoostingClassifier(random_state=0))]\nprint(\"porsi positif\", round(float(yte.mean()), 3), \"kapasitas tindak lima persen dari tiket\")\nfor nama, m in model:\n    m.fit(Xtr, ytr)\n    p = m.predict_proba(Xte)[:, 1]\n    k = len(yte) // 20\n    top = np.argsort(-p)[:k]\n    print(nama, \"akurasi\", round(float((m.predict(Xte) == yte).mean()), 4), \"AUC\", round(float(roc_auc_score(yte, p)), 4), \"presisi di lima persen teratas\", round(float(yte[top].mean()), 3), \"nilai tertangkap dari positif\", round(float(yte[top].sum() / yte.sum()), 3))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H1-03-2",
+      "title": "Target, label, dan jendela waktu: apa yang sebenarnya diprediksi",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menunjukkan bahwa target pengganti yang mudah diukur dapat mengoptimalkan hal yang salah",
+        "Mengukur bagaimana jendela waktu mengubah porsi positif dan nilai AUC tanpa mengubah pelanggannya",
+        "Mengukur ketahanan model terhadap label yang salah dan menyebut batas simulasinya",
+        "Mendeteksi kebocoran fitur dari selisih kinerja luring dan kinerja saat melayani"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Target adalah janji",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Target adalah janji\n\nTarget adalah janji tentang apa yang diprediksi model. Setelah target ditetapkan, seluruh pelatihan mengoptimalkannya, termasuk bila target itu hanya pengganti dari hal yang sebenarnya penting. Pelajaran ini memeriksa tiga hal yang sering diputuskan terburu buru: apakah target mencerminkan tujuan, berapa panjang jendela waktunya, dan apakah label serta fiturnya jujur terhadap waktu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pengganti yang mudah diukur\n\nKlik mudah dicatat, pembelian lebih jarang dan lebih lambat datang. Karena itu tim sering melatih model untuk memprediksi klik dan berharap pembelian ikut naik. Harapan itu benar sejauh klik dan pembelian berhubungan, dan tidak lebih. Untuk melihat seberapa jauh, kita latih dua model pada data yang sama, satu dengan klik sebagai target dan satu dengan pembelian."
+            },
+            {
+              "type": "code_example",
+              "filename": "target_pengganti.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nr = np.random.default_rng(7)\nn = 40000\nX = r.normal(0, 1, (n, 4))\nmenarik = X[:, 0]\nmutu = X[:, 1]\nharga = X[:, 2]\nklik = (r.random(n) < sig(-1.0 + 1.3 * menarik - 0.3 * harga + 0.1 * mutu)).astype(int)\nbeli = (klik == 1) & (r.random(n) < sig(-1.8 + 1.2 * mutu - 0.8 * harga))\nidx = np.arange(n) < 25000\nprint(\"porsi klik\", round(float(klik.mean()), 3), \"porsi beli\", round(float(beli.mean()), 3), \"korelasi klik dan beli\", round(float(np.corrcoef(klik, beli)[0, 1]), 3))\nfor nama, y in ((\"dilatih pada klik\", klik), (\"dilatih pada pembelian\", beli.astype(int))):\n    m = LogisticRegression(max_iter=1000).fit(X[idx], y[idx])\n    p = m.predict_proba(X[~idx])[:, 1]\n    top = np.argsort(-p)[: (~idx).sum() // 20]\n    print(nama, \"AUC untuk klik\", round(float(roc_auc_score(klik[~idx], p)), 3), \"AUC untuk pembelian\", round(float(roc_auc_score(beli[~idx], p)), 3), \"porsi beli di lima persen teratas\", round(float(beli[~idx][top].mean()), 3))",
+              "expected_output_note": "porsi klik 0.319 porsi beli 0.075 korelasi klik dan beli 0.416\ndilatih pada klik AUC untuk klik 0.8 AUC untuk pembelian 0.748 porsi beli di lima persen teratas 0.252\ndilatih pada pembelian AUC untuk klik 0.708 AUC untuk pembelian 0.835 porsi beli di lima persen teratas 0.411",
+              "explanation": "Kode mensimulasikan empat puluh ribu tampilan produk. Peluang klik dipengaruhi daya tarik dan harga, sedangkan pembelian hanya terjadi pada klik dan dipengaruhi mutu serta harga. Dua model regresi logistik dilatih, satu pada klik dan satu pada pembelian, lalu keduanya diuji untuk dua target."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca dua target\n\nPorsi klik adalah nol koma tiga satu sembilan, porsi pembelian nol koma nol tujuh lima, dan korelasi keduanya hanya nol koma empat satu enam. Model yang dilatih pada klik mencapai AUC klik nol koma delapan tetapi AUC pembelian nol koma tujuh empat delapan, dan pada lima persen teratas porsi pembeli nol koma dua lima dua. Model yang dilatih pada pembelian mencapai AUC pembelian nol koma delapan tiga lima, AUC klik hanya nol koma tujuh nol delapan, dan porsi pembeli di lima persen teratas nol koma empat satu satu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Akibatnya\n\nMelatih pada klik membuat lima persen teratas berisi pembeli sebanyak sekitar seperempat, sedangkan melatih pada pembelian menaikkannya menjadi sekitar empat persepuluh. Kenaikan itu bukan karena algoritma lebih baik, melainkan karena targetnya sesuai tujuan. Sebaliknya, model pembelian lebih buruk untuk memprediksi klik, dan itu wajar karena ia tidak dilatih untuk itu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kapan pengganti boleh dipakai\n\nTarget pengganti sah dipakai bila pembelian terlalu jarang untuk dilatih atau terlalu lambat untuk diukur. Syaratnya: ukur hubungan pengganti dengan tujuan, jangan mengandalkan asumsi, dan tetap laporkan ukuran pada tujuan sebenarnya. Pada contoh ini, hubungan itu lemah, dan hasilnya terlihat di angka pembeli teratas."
+            },
+            {
+              "type": "text",
+              "markdown": "## Jendela waktu\n\nBanyak target mengandung jendela waktu: memesan dalam tujuh hari, tiga puluh hari, atau sembilan puluh hari. Panjang jendela mengubah porsi positif dan juga seberapa sulit tugasnya. Jendela pendek memberi sedikit positif, sedangkan jendela panjang memberi banyak positif tetapi menunda umpan balik."
+            },
+            {
+              "type": "code_example",
+              "filename": "jendela_waktu.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nXtr, Ttr = buat_pelanggan(1)\nXte, Tte = buat_pelanggan(2)\nprint(\"target dengan jendela berbeda pada waktu pesan ulang yang sama\")\nmod = {}\nfor w in (7, 14, 30, 60, 90):\n    ytr = (Ttr <= w).astype(int)\n    yte = (Tte <= w).astype(int)\n    m = LogisticRegression(max_iter=1000).fit(Xtr, ytr)\n    mod[w] = m\n    print(\"jendela\", w, \"porsi positif\", round(float(yte.mean()), 3), \"AUC\", round(float(roc_auc_score(yte, m.predict_proba(Xte)[:, 1])), 4))\ny7 = (Tte <= 7).astype(int)\nprint(\"model tiga puluh hari diuji pada label tujuh hari AUC\", round(float(roc_auc_score(y7, mod[30].predict_proba(Xte)[:, 1])), 4), \"model tujuh hari pada label tujuh hari\", round(float(roc_auc_score(y7, mod[7].predict_proba(Xte)[:, 1])), 4))",
+              "expected_output_note": "target dengan jendela berbeda pada waktu pesan ulang yang sama\njendela 7 porsi positif 0.29 AUC 0.749\njendela 14 porsi positif 0.468 AUC 0.7652\njendela 30 porsi positif 0.683 AUC 0.8082\njendela 60 porsi positif 0.839 AUC 0.8547\njendela 90 porsi positif 0.909 AUC 0.8871\nmodel tiga puluh hari diuji pada label tujuh hari AUC 0.7488 model tujuh hari pada label tujuh hari 0.749",
+              "explanation": "Kode memakai waktu pesan ulang simulasi yang sama untuk membuat lima target dengan jendela tujuh, empat belas, tiga puluh, enam puluh, dan sembilan puluh hari, melatih satu model untuk tiap jendela, lalu menghitung porsi positif dan AUC. Terakhir, model tiga puluh hari dan model tujuh hari diuji pada label tujuh hari."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang ditunjukkan porsi pembeli di lima persen teratas pada dua model?",
+            "options": [
+              "Melatih pada pembelian menangkap lebih banyak pembeli daripada melatih pada klik",
+              "Klik selalu lebih baik"
+            ],
+            "answer_index": 0,
+            "explanation": "Porsinya sekitar nol koma empat satu satu lawan nol koma dua lima dua.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca jendela",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca jendela\n\nPorsi positif naik dari nol koma dua sembilan pada tujuh hari ke nol koma empat enam delapan, nol koma enam delapan tiga, nol koma delapan tiga sembilan, dan nol koma sembilan nol sembilan pada sembilan puluh hari. AUC ikut naik dari nol koma tujuh empat sembilan ke nol koma tujuh enam lima dua, nol koma delapan nol delapan dua, nol koma delapan lima empat tujuh, dan nol koma delapan delapan tujuh satu. Model tiga puluh hari yang diuji pada label tujuh hari mendapat AUC nol koma tujuh empat delapan delapan, hampir sama dengan model tujuh hari sendiri, nol koma tujuh empat sembilan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Jangan membandingkan AUC lintas jendela\n\nAUC yang naik tidak berarti model makin pintar. Pelanggan dan modelnya sama, yang berubah hanya definisi positif. Pada jendela panjang, hampir semua pelanggan menjadi positif sehingga tugasnya sendiri berbeda. Membandingkan model dengan jendela berbeda melalui AUC adalah salah baca. Bandingkan hanya pada jendela yang sama, yaitu yang dipakai keputusan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memilih jendela\n\nJendela dipilih dari keputusan: kapan tindakan dilakukan dan kapan hasilnya dapat dinilai. Bila tim menghubungi pelanggan sekali sebulan, jendela tiga puluh hari wajar. Bila umpan balik baru datang setelah sembilan puluh hari, model hanya dapat dievaluasi dengan jeda itu, sehingga jendela panjang berarti perbaikan berjalan lambat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Label yang salah\n\nLabel dalam praktik tidak sempurna: pelanggan salah dicatat, tiket salah diberi kategori, atau pesanan dibatalkan setelah dihitung. Untuk melihat akibatnya, kita membalik sebagian label latih secara acak lalu menguji pada label bersih. Ini simulasi sederhana: pembalikan acak dan tidak bergantung fitur, jenis kesalahan yang paling jinak."
+            },
+            {
+              "type": "code_example",
+              "filename": "label_salah.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nXtr, Ttr = buat_pelanggan(1)\nXte, Tte = buat_pelanggan(2)\nytr = (Ttr <= 30).astype(int)\nyte = (Tte <= 30).astype(int)\nprint(\"label latih dibalik secara acak, uji pada label bersih, rata rata tiga ulangan\")\nfor f in (0.0, 0.1, 0.2, 0.3, 0.4):\n    a, g = [], []\n    for k in range(3):\n        r = np.random.default_rng(100 + k)\n        flip = r.random(len(ytr)) < f\n        yn = np.where(flip, 1 - ytr, ytr)\n        a.append(roc_auc_score(yte, LogisticRegression(max_iter=1000).fit(Xtr, yn).predict_proba(Xte)[:, 1]))\n        g.append(roc_auc_score(yte, GradientBoostingClassifier(random_state=0).fit(Xtr, yn).predict_proba(Xte)[:, 1]))\n    print(\"porsi dibalik\", f, \"AUC logistik\", round(float(np.mean(a)), 4), \"AUC boosting\", round(float(np.mean(g)), 4))",
+              "expected_output_note": "label latih dibalik secara acak, uji pada label bersih, rata rata tiga ulangan\nporsi dibalik 0.0 AUC logistik 0.8082 AUC boosting 0.8019\nporsi dibalik 0.1 AUC logistik 0.8078 AUC boosting 0.7982\nporsi dibalik 0.2 AUC logistik 0.8076 AUC boosting 0.7904\nporsi dibalik 0.3 AUC logistik 0.8069 AUC boosting 0.7744\nporsi dibalik 0.4 AUC logistik 0.7993 AUC boosting 0.724",
+              "explanation": "Kode membalik label latih pada porsi nol, sepuluh, dua puluh, tiga puluh, dan empat puluh persen. Untuk tiap porsi, regresi logistik dan boosting dilatih tiga kali dengan pembalikan berbeda, lalu diuji pada label bersih. Angkanya adalah rata rata tiga ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca label salah\n\nRegresi logistik hampir tidak terpengaruh: AUC dari nol koma delapan nol delapan dua turun hanya ke nol koma delapan nol enam sembilan pada tiga puluh persen dan nol koma tujuh sembilan sembilan tiga pada empat puluh persen. Boosting lebih rentan: dari nol koma delapan nol satu sembilan ke nol koma tujuh sembilan nol empat pada dua puluh persen, nol koma tujuh tujuh empat empat pada tiga puluh persen, dan nol koma tujuh dua empat pada empat puluh persen."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa AUC naik ketika jendela dipanjangkan padahal modelnya sama?",
+            "options": [
+              "Model belajar sendiri",
+              "Definisi positif berubah, bukan modelnya"
+            ],
+            "answer_index": 1,
+            "explanation": "AUC naik dari sekitar nol koma tujuh empat sembilan ke nol koma delapan delapan tujuh satu.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Batas contoh label",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Batas contoh label\n\nKetahanan regresi logistik di sini datang dari modelnya yang sederhana dan pembalikannya yang acak. Pada data nyata, label salah sering sistematis, misalnya kategori tertentu lebih sering salah dicatat, dan itu lebih merusak. Angka di atas menunjukkan bahwa kerentanan ada dan berbeda antar model, bukan bahwa sepuluh persen label salah selalu aman."
+            },
+            {
+              "type": "text",
+              "markdown": "## Fitur yang berasal dari masa depan\n\nKesalahan target yang paling licik adalah kebocoran: fitur yang berisi informasi dari setelah saat prediksi. Contohnya total pesanan sampai akhir periode, yang sudah memuat pesanan di jendela yang mau diprediksi. Di data latih fitur itu tersedia lengkap, sedangkan saat melayani ia belum ada."
+            },
+            {
+              "type": "code_example",
+              "filename": "kebocoran_fitur.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\ndef data(benih, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    y = (T <= 30).astype(int)\n    total = r.poisson(0.3 + 2.0 * y + 0.2 * np.exp(X[:, 0] * 0.3))\n    sebelum = r.poisson(0.3 + 0.2 * np.exp(X[:, 0] * 0.3))\n    return X, y, total, sebelum\nXtr, ytr, ttr, str_ = data(1)\nXte, yte, tte, ste = data(2)\nm1 = LogisticRegression(max_iter=1000).fit(np.column_stack([Xtr, ttr]), ytr)\nprint(\"fitur total pesanan sampai akhir periode memuat pesanan di masa depan\")\nprint(\"uji luring dengan fitur bocor: AUC\", round(float(roc_auc_score(yte, m1.predict_proba(np.column_stack([Xte, tte]))[:, 1])), 4))\nprint(\"saat melayani fitur hanya pesanan sebelum prediksi: AUC\", round(float(roc_auc_score(yte, m1.predict_proba(np.column_stack([Xte, ste]))[:, 1])), 4))\nm2 = LogisticRegression(max_iter=1000).fit(np.column_stack([Xtr, str_]), ytr)\nprint(\"dilatih benar dengan pesanan sebelumnya: AUC\", round(float(roc_auc_score(yte, m2.predict_proba(np.column_stack([Xte, ste]))[:, 1])), 4))\nprint(\"koefisien fitur bocor\", round(float(m1.coef_[0][3]), 3), \"koefisien fitur sah\", round(float(m2.coef_[0][3]), 3))",
+              "expected_output_note": "fitur total pesanan sampai akhir periode memuat pesanan di masa depan\nuji luring dengan fitur bocor: AUC 0.9342\nsaat melayani fitur hanya pesanan sebelum prediksi: AUC 0.7429\ndilatih benar dengan pesanan sebelumnya: AUC 0.8082\nkoefisien fitur bocor 1.652 koefisien fitur sah -0.012",
+              "explanation": "Kode membuat dua versi fitur pesanan: total sampai akhir periode, yang ikut menghitung pesanan di jendela, dan pesanan sebelum saat prediksi. Model pertama dilatih dengan fitur bocor lalu diuji dengan fitur bocor, dan juga dengan fitur sah seperti saat melayani. Model kedua dilatih dengan fitur sah."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca kebocoran\n\nUji luring dengan fitur bocor memberi AUC nol koma sembilan tiga empat dua, tampak luar biasa. Begitu fitur diganti dengan versi yang tersedia saat melayani, AUC jatuh ke nol koma tujuh empat dua sembilan. Model yang dilatih dengan fitur sah mendapat nol koma delapan nol delapan dua. Koefisien fitur bocor sekitar satu koma enam lima, sedangkan koefisien fitur sah sekitar nol, yang berarti pesanan sebelumnya hampir tidak informatif di data ini."
+            },
+            {
+              "type": "text",
+              "markdown": "## Tanda tanda kebocoran\n\nDua tanda: kinerja luring terlalu bagus untuk masalah semacam itu, dan satu fitur mendominasi model. Pemeriksaan yang murah adalah menuliskan untuk tiap fitur kapan nilainya tersedia, lalu menolak fitur yang waktunya setelah saat prediksi. Pemeriksaan paling kuat adalah membandingkan kinerja luring dengan kinerja saat melayani pada beberapa hari pertama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi, kekuatan kebocoran dan hubungan klik dengan pembelian adalah angka yang saya pilih, dan dalam data nyata kebocoran bisa jauh lebih halus, misalnya lewat stempel waktu atau ID yang berkorelasi dengan hasil."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: melatih pada pengganti tanpa mengukur hubungannya dengan tujuan; membandingkan AUC antar jendela berbeda; mengabaikan jenis kesalahan label; dan memakai fitur yang waktunya tidak tersedia saat prediksi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nTarget menentukan apa yang dioptimalkan, jendela mengubah porsi positif dan nilai AUC, model berbeda berbeda ketahanannya terhadap label salah, dan kebocoran tampak sebagai kinerja luring yang terlalu bagus dibanding saat melayani."
+            }
+          ],
+          "quick_check": {
+            "question": "Model mana yang lebih rentan pada label yang dibalik acak dalam simulasi?",
+            "options": [
+              "Boosting",
+              "Regresi logistik"
+            ],
+            "answer_index": 0,
+            "explanation": "Boosting turun ke sekitar nol koma tujuh dua empat pada empat puluh persen, regresi logistik hanya ke nol koma tujuh sembilan sembilan tiga.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H1-03-2-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `label_jendela(hari_pesan, jendela)` yang mengembalikan daftar nol dan satu.",
+          "note": "Elemen `None` berarti pelanggan tidak memesan dan berlabel nol. Selain itu label satu bila hari pesan kurang dari atau sama dengan `jendela`.",
+          "filename": "solution.py",
+          "starter_code": "def label_jendela(hari_pesan, jendela):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "label_jendela([3, None, 40, 30], 30)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert label_jendela([3, None, 40, 30], 30) == [1, 0, 0, 1]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "label_jendela([], 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert label_jendela([], 5) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "label_jendela([5], 4)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert label_jendela([5], 4) == [0]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "label_jendela([None, None], 90)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert label_jendela([None, None], 90) == [0, 0]"
+              }
+            ]
+          },
+          "hint": "Periksa None lebih dulu, lalu bandingkan dengan jendela.",
+          "solution": "def label_jendela(hari_pesan, jendela):\n    return [0 if h is None else (1 if h <= jendela else 0) for h in hari_pesan]",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-03-2-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `fitur_sah(waktu_fitur, t_prediksi)` yang mengembalikan daftar boolean: benar bila waktu fitur kurang dari atau sama dengan `t_prediksi`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def fitur_sah(waktu_fitur, t_prediksi):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "fitur_sah([1, 5, 10], 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert fitur_sah([1, 5, 10], 5) == [True, True, False]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "fitur_sah([], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert fitur_sah([], 3) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "fitur_sah([4], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert fitur_sah([4], 3) == [False]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "fitur_sah([0, 0], 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert fitur_sah([0, 0], 0) == [True, True]"
+              }
+            ]
+          },
+          "hint": "Bandingkan tiap waktu dengan saat prediksi.",
+          "solution": "def fitur_sah(waktu_fitur, t_prediksi):\n    return [w <= t_prediksi for w in waktu_fitur]",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-03-2-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `balik_label(y, idx_flip)` yang mengembalikan salinan `y` dengan nilai pada indeks di `idx_flip` dibalik, yaitu nol menjadi satu dan satu menjadi nol.",
+          "note": "Jangan ubah daftar asli.",
+          "filename": "solution.py",
+          "starter_code": "def balik_label(y, idx_flip):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "balik_label([0, 1, 1], [0, 2])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert balik_label([0, 1, 1], [0, 2]) == [1, 1, 0]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "balik_label([1], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert balik_label([1], []) == [1]"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "assert",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "y = [0, 0]\nbalik_label(y, [0])\nassert y == [0, 0]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "balik_label([1, 1], [0, 1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert balik_label([1, 1], [0, 1]) == [0, 0]"
+              }
+            ]
+          },
+          "hint": "Bangun daftar baru dengan indeks dan nilai.",
+          "solution": "def balik_label(y, idx_flip):\n    s = set(idx_flip)\n    return [1 - v if i in s else v for i, v in enumerate(y)]",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-03-2-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `korelasi(x, y)` yang mengembalikan korelasi Pearson dibulatkan tiga desimal.",
+          "note": "Kembalikan `None` bila panjang kurang dari dua atau salah satu variansnya nol.",
+          "filename": "solution.py",
+          "starter_code": "def korelasi(x, y):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "korelasi([1, 2, 3], [2, 4, 7])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert korelasi([1, 2, 3], [2, 4, 7]) == 0.993"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "korelasi([1, 1], [1, 2])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert korelasi([1, 1], [1, 2]) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "korelasi([1], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert korelasi([1], [1]) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "korelasi([1, 2, 3], [3, 2, 1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert korelasi([1, 2, 3], [3, 2, 1]) == -1.0"
+              }
+            ]
+          },
+          "hint": "Hitung jumlah hasil kali simpangan dan bagi dengan akar hasil kali jumlah kuadrat simpangan.",
+          "solution": "def korelasi(x, y):\n    n = len(x)\n    if n < 2:\n        return None\n    mx = sum(x) / n\n    my = sum(y) / n\n    sxx = sum((a - mx) ** 2 for a in x)\n    syy = sum((b - my) ** 2 for b in y)\n    if sxx == 0 or syy == 0:\n        return None\n    sxy = sum((a - mx) * (b - my) for a, b in zip(x, y))\n    return round(sxy / (sxx * syy) ** 0.5, 3)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang ditunjukkan porsi pembeli di lima persen teratas pada dua model?",
+          "code": null,
+          "options": [
+            {
+              "label": "Melatih pada pembelian menangkap lebih banyak pembeli daripada melatih pada klik",
+              "description": ""
+            },
+            {
+              "label": "Klik selalu lebih baik",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada bedanya",
+              "description": ""
+            },
+            {
+              "label": "Model tidak bisa diuji",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan dua angka.",
+          "explanation": "Porsinya sekitar nol koma empat satu satu lawan nol koma dua lima dua."
+        },
+        {
+          "q": "Mengapa AUC naik ketika jendela dipanjangkan padahal modelnya sama?",
+          "code": null,
+          "options": [
+            {
+              "label": "Definisi positif berubah, bukan modelnya",
+              "description": ""
+            },
+            {
+              "label": "Model belajar sendiri",
+              "description": ""
+            },
+            {
+              "label": "Data bertambah",
+              "description": ""
+            },
+            {
+              "label": "Itu kesalahan hitung",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Definisi.",
+          "explanation": "AUC naik dari sekitar nol koma tujuh empat sembilan ke nol koma delapan delapan tujuh satu."
+        },
+        {
+          "q": "Model mana yang lebih rentan pada label yang dibalik acak dalam simulasi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Boosting",
+              "description": ""
+            },
+            {
+              "label": "Regresi logistik",
+              "description": ""
+            },
+            {
+              "label": "Keduanya sama",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Model sederhana.",
+          "explanation": "Boosting turun ke sekitar nol koma tujuh dua empat pada empat puluh persen, regresi logistik hanya ke nol koma tujuh sembilan sembilan tiga."
+        },
+        {
+          "q": "Apa tanda kebocoran yang paling jelas pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "AUC luring jauh lebih tinggi daripada saat melayani",
+              "description": ""
+            },
+            {
+              "label": "AUC rendah",
+              "description": ""
+            },
+            {
+              "label": "Model lambat",
+              "description": ""
+            },
+            {
+              "label": "Fitur sedikit",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Dua angka.",
+          "explanation": "Sekitar nol koma sembilan tiga empat dua lawan nol koma tujuh empat dua sembilan."
+        },
+        {
+          "q": "Apa pemeriksaan murah untuk mencegah kebocoran?",
+          "code": null,
+          "options": [
+            {
+              "label": "Menuliskan waktu tersedianya tiap fitur",
+              "description": ""
+            },
+            {
+              "label": "Menambah fitur",
+              "description": ""
+            },
+            {
+              "label": "Memperbesar model",
+              "description": ""
+            },
+            {
+              "label": "Mengganti metrik",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Waktu.",
+          "explanation": "Fitur yang waktunya setelah saat prediksi ditolak."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Melatih pada target pengganti tanpa mengukur hubungannya dengan tujuan. Lebih baik: Ukur korelasi pengganti dengan tujuan dan laporkan ukuran pada tujuan sebenarnya.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Melatih pada target pengganti tanpa mengukur hubungannya dengan tujuan.",
+          "fix": "Ukur korelasi pengganti dengan tujuan dan laporkan ukuran pada tujuan sebenarnya."
+        },
+        {
+          "mistake": "Membandingkan AUC antar model dengan jendela berbeda.",
+          "fix": "Bandingkan hanya pada jendela yang dipakai keputusan."
+        },
+        {
+          "mistake": "Memakai fitur yang nilainya baru tersedia setelah saat prediksi.",
+          "fix": "Tuliskan waktu tersedianya tiap fitur dan bandingkan kinerja luring dengan saat melayani."
+        }
+      ],
+      "summary": [
+        "Target pengganti mudah dipakai, tetapi ukur hubungannya dengan tujuan.",
+        "Jendela mengubah porsi positif dan AUC, jadi bandingkan hanya pada jendela yang sama.",
+        "Model berbeda berbeda ketahanannya terhadap label salah.",
+        "Kebocoran tampak sebagai kinerja luring yang terlalu bagus dibanding saat melayani."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Target, label, dan jendela waktu: apa yang sebenarnya diprediksi"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan empat puluh ribu tampilan produk. Peluang klik dipengaruhi daya tarik dan harga, sedangkan pembelian hanya terjadi pada klik dan dipengaruhi mutu serta harga. Dua model regresi logistik dilatih, satu pada klik dan satu pada pembelian, lalu keduanya diuji untuk dua target."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nr = np.random.default_rng(7)\nn = 40000\nX = r.normal(0, 1, (n, 4))\nmenarik = X[:, 0]\nmutu = X[:, 1]\nharga = X[:, 2]\nklik = (r.random(n) < sig(-1.0 + 1.3 * menarik - 0.3 * harga + 0.1 * mutu)).astype(int)\nbeli = (klik == 1) & (r.random(n) < sig(-1.8 + 1.2 * mutu - 0.8 * harga))\nidx = np.arange(n) < 25000\nprint(\"porsi klik\", round(float(klik.mean()), 3), \"porsi beli\", round(float(beli.mean()), 3), \"korelasi klik dan beli\", round(float(np.corrcoef(klik, beli)[0, 1]), 3))\nfor nama, y in ((\"dilatih pada klik\", klik), (\"dilatih pada pembelian\", beli.astype(int))):\n    m = LogisticRegression(max_iter=1000).fit(X[idx], y[idx])\n    p = m.predict_proba(X[~idx])[:, 1]\n    top = np.argsort(-p)[: (~idx).sum() // 20]\n    print(nama, \"AUC untuk klik\", round(float(roc_auc_score(klik[~idx], p)), 3), \"AUC untuk pembelian\", round(float(roc_auc_score(beli[~idx], p)), 3), \"porsi beli di lima persen teratas\", round(float(beli[~idx][top].mean()), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode memakai waktu pesan ulang simulasi yang sama untuk membuat lima target dengan jendela tujuh, empat belas, tiga puluh, enam puluh, dan sembilan puluh hari, melatih satu model untuk tiap jendela, lalu menghitung porsi positif dan AUC. Terakhir, model tiga puluh hari dan model tujuh hari diuji pada label tujuh hari."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nXtr, Ttr = buat_pelanggan(1)\nXte, Tte = buat_pelanggan(2)\nprint(\"target dengan jendela berbeda pada waktu pesan ulang yang sama\")\nmod = {}\nfor w in (7, 14, 30, 60, 90):\n    ytr = (Ttr <= w).astype(int)\n    yte = (Tte <= w).astype(int)\n    m = LogisticRegression(max_iter=1000).fit(Xtr, ytr)\n    mod[w] = m\n    print(\"jendela\", w, \"porsi positif\", round(float(yte.mean()), 3), \"AUC\", round(float(roc_auc_score(yte, m.predict_proba(Xte)[:, 1])), 4))\ny7 = (Tte <= 7).astype(int)\nprint(\"model tiga puluh hari diuji pada label tujuh hari AUC\", round(float(roc_auc_score(y7, mod[30].predict_proba(Xte)[:, 1])), 4), \"model tujuh hari pada label tujuh hari\", round(float(roc_auc_score(y7, mod[7].predict_proba(Xte)[:, 1])), 4))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membalik label latih pada porsi nol, sepuluh, dua puluh, tiga puluh, dan empat puluh persen. Untuk tiap porsi, regresi logistik dan boosting dilatih tiga kali dengan pembalikan berbeda, lalu diuji pada label bersih. Angkanya adalah rata rata tiga ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nXtr, Ttr = buat_pelanggan(1)\nXte, Tte = buat_pelanggan(2)\nytr = (Ttr <= 30).astype(int)\nyte = (Tte <= 30).astype(int)\nprint(\"label latih dibalik secara acak, uji pada label bersih, rata rata tiga ulangan\")\nfor f in (0.0, 0.1, 0.2, 0.3, 0.4):\n    a, g = [], []\n    for k in range(3):\n        r = np.random.default_rng(100 + k)\n        flip = r.random(len(ytr)) < f\n        yn = np.where(flip, 1 - ytr, ytr)\n        a.append(roc_auc_score(yte, LogisticRegression(max_iter=1000).fit(Xtr, yn).predict_proba(Xte)[:, 1]))\n        g.append(roc_auc_score(yte, GradientBoostingClassifier(random_state=0).fit(Xtr, yn).predict_proba(Xte)[:, 1]))\n    print(\"porsi dibalik\", f, \"AUC logistik\", round(float(np.mean(a)), 4), \"AUC boosting\", round(float(np.mean(g)), 4))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat dua versi fitur pesanan: total sampai akhir periode, yang ikut menghitung pesanan di jendela, dan pesanan sebelum saat prediksi. Model pertama dilatih dengan fitur bocor lalu diuji dengan fitur bocor, dan juga dengan fitur sah seperti saat melayani. Model kedua dilatih dengan fitur sah."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\ndef data(benih, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    y = (T <= 30).astype(int)\n    total = r.poisson(0.3 + 2.0 * y + 0.2 * np.exp(X[:, 0] * 0.3))\n    sebelum = r.poisson(0.3 + 0.2 * np.exp(X[:, 0] * 0.3))\n    return X, y, total, sebelum\nXtr, ytr, ttr, str_ = data(1)\nXte, yte, tte, ste = data(2)\nm1 = LogisticRegression(max_iter=1000).fit(np.column_stack([Xtr, ttr]), ytr)\nprint(\"fitur total pesanan sampai akhir periode memuat pesanan di masa depan\")\nprint(\"uji luring dengan fitur bocor: AUC\", round(float(roc_auc_score(yte, m1.predict_proba(np.column_stack([Xte, tte]))[:, 1])), 4))\nprint(\"saat melayani fitur hanya pesanan sebelum prediksi: AUC\", round(float(roc_auc_score(yte, m1.predict_proba(np.column_stack([Xte, ste]))[:, 1])), 4))\nm2 = LogisticRegression(max_iter=1000).fit(np.column_stack([Xtr, str_]), ytr)\nprint(\"dilatih benar dengan pesanan sebelumnya: AUC\", round(float(roc_auc_score(yte, m2.predict_proba(np.column_stack([Xte, ste]))[:, 1])), 4))\nprint(\"koefisien fitur bocor\", round(float(m1.coef_[0][3]), 3), \"koefisien fitur sah\", round(float(m2.coef_[0][3]), 3))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H1-03-3",
+      "title": "Banyak tujuan, biaya, dan keputusan: dari skor ke tindakan",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menggabungkan beberapa prediksi dan nilai uang menjadi satu skor keputusan dan membandingkannya dengan memakai satu tujuan saja",
+        "Menentukan jumlah kasus yang ditindak dari biaya tindakan dan nilai harapan",
+        "Menghitung kompromi antara cakupan otomatis dan akurasi saat model boleh abstain",
+        "Menyusun aturan pemilihan framing yang tertulis dan dapat diuji"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Dari prediksi ke keputusan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Dari prediksi ke keputusan\n\nPrediksi bukan keputusan. Keputusan menggabungkan prediksi dengan nilai, biaya, dan kapasitas. Pelajaran ini mengerjakan tiga bentuk penggabungan: beberapa prediksi dalam satu skor, biaya tindakan yang menentukan berapa banyak kasus ditindak, dan pilihan untuk menyerahkan kasus yang meragukan kepada manusia. Terakhir, aturan pemilihan framing ditulis sebagai fungsi agar dapat diuji."
+            },
+            {
+              "type": "text",
+              "markdown": "## Dua tujuan dalam satu daftar\n\nBayangkan daftar produk yang akan ditampilkan kepada pengguna. Ada peluang klik, peluang beli bila diklik, dan margin bila terbeli. Model terpisah untuk tiap kuantitas dapat dibuat, tetapi daftar hanya satu, jadi harus ada cara menggabungkannya. Pilihan paling sederhana adalah mengurutkan menurut satu kuantitas, yang berarti mengabaikan yang lain."
+            },
+            {
+              "type": "code_example",
+              "filename": "banyak_tujuan.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nr = np.random.default_rng(11)\nn = 4000\npk = sig(r.normal(-1.0, 1.0, n))\npb = sig(r.normal(-1.5, 1.0, n))\npb = np.clip(pb * (1 - 0.6 * (pk - pk.mean())), 0.01, 0.99)\nmargin = np.exp(r.normal(10.5, 0.5, n))\nest = lambda p: np.clip(p * np.exp(r.normal(0, 0.15, n)), 0.001, 0.999)\nek, eb = est(pk), est(pb)\nK = 200\nnilai = pk * pb * margin\nprint(\"empat ribu kandidat, pilih dua ratus, nilai harapan nyata dalam juta rupiah\")\nfor nama, s in ((\"urut peluang klik\", ek), (\"urut peluang beli\", eb), (\"urut klik kali beli kali margin\", ek * eb * margin), (\"urut klik kali beli\", ek * eb)):\n    top = np.argsort(-s)[:K]\n    print(nama, round(float(nilai[top].sum() / 1e6), 1), \"rata rata klik\", round(float(pk[top].mean()), 3), \"rata rata beli\", round(float(pb[top].mean()), 3))\nprint(\"pilihan sempurna\", round(float(np.sort(nilai)[::-1][:K].sum() / 1e6), 1))\nprint(\"korelasi klik dan beli di antara kandidat\", round(float(np.corrcoef(pk, pb)[0, 1]), 3))",
+              "expected_output_note": "empat ribu kandidat, pilih dua ratus, nilai harapan nyata dalam juta rupiah\nurut peluang klik 0.9 rata rata klik 0.702 rata rata beli 0.169\nurut peluang beli 1.3 rata rata klik 0.244 rata rata beli 0.634\nurut klik kali beli kali margin 2.4 rata rata klik 0.468 rata rata beli 0.441\nurut klik kali beli 1.8 rata rata klik 0.508 rata rata beli 0.485\npilihan sempurna 2.5\nkorelasi klik dan beli di antara kandidat -0.148",
+              "explanation": "Kode membuat empat ribu kandidat dengan peluang klik, peluang beli, dan margin, lalu memilih dua ratus teratas dengan empat aturan urutan: menurut klik saja, menurut beli saja, menurut hasil kali klik beli dan margin, dan menurut hasil kali klik dan beli. Nilai harapan nyata dihitung dari peluang sebenarnya, sedangkan pengurutan memakai taksiran yang diberi kebisingan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca empat aturan\n\nUrut klik saja menghasilkan nilai harapan sekitar nol koma sembilan juta rupiah, urut beli saja sekitar satu koma tiga juta, hasil kali klik dan beli sekitar satu koma delapan juta, dan hasil kali klik, beli, dan margin sekitar dua koma empat juta. Pilihan sempurna, yang tahu peluang sebenarnya, mencapai sekitar dua koma lima juta."
+            },
+            {
+              "type": "text",
+              "markdown": "## Apa yang diwakili angka itu\n\nKandidat yang dipilih menurut klik punya rata rata klik nol koma tujuh nol dua tetapi rata rata beli hanya nol koma satu enam sembilan. Yang dipilih menurut beli punya rata rata beli nol koma enam tiga empat dan klik nol koma dua empat empat. Hasil kali ketiganya menyeimbangkan, dengan rata rata klik nol koma empat enam delapan dan beli nol koma empat empat satu. Korelasi antara klik dan beli di antara kandidat negatif, sekitar nol koma satu lima, jadi satu tujuan saja mengorbankan yang lain."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengapa hasil kali\n\nHasil kali adalah nilai harapan bila pembelian hanya terjadi setelah klik: peluang klik kali peluang beli bila diklik kali margin. Aturan ini bukan trik, melainkan ringkasan dari rantai kejadian. Syaratnya, peluang peluang itu cukup terkalibrasi; bila tidak, hasil kali memperbesar kesalahan kedua taksiran sekaligus."
+            },
+            {
+              "type": "text",
+              "markdown": "## Biaya tindakan dan jumlah kasus\n\nPertanyaan berikutnya adalah berapa banyak kasus yang ditindak. Bila setiap tindakan punya biaya, kasus layak ditindak selama nilai harapannya lebih besar dari biaya. Dengan kasus diurutkan dari nilai terbesar, nilai bersih kumulatif naik lalu turun, dan titik tertingginya adalah jumlah optimal."
+            },
+            {
+              "type": "code_example",
+              "filename": "jumlah_kontak.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nr = np.random.default_rng(13)\nn = 5000\nX = r.normal(0, 1, (n, 3))\npesan = sig(-1.2 + 1.2 * X[:, 0])\nnilai = pesan * 60000\nskor = pesan * np.exp(r.normal(0, 0.25, n))\nbiaya = 12000\nurut = np.argsort(-skor)\nkum = np.cumsum(nilai[urut] - biaya)\nk_opt = int(np.argmax(kum)) + 1\nprint(\"lima ribu pelanggan, biaya satu kontak\", biaya, \"nilai harapan satu kontak rata rata\", round(float(nilai.mean())))\nfor k in (250, 500, 1000, 2000, 5000):\n    print(\"hubungi\", k, \"nilai harapan bersih dalam juta rupiah\", round(float(kum[k - 1] / 1e6), 2))\nprint(\"jumlah optimal\", k_opt, \"nilai\", round(float(kum[k_opt - 1] / 1e6), 2), \"hubungi semua\", round(float(kum[-1] / 1e6), 2))",
+              "expected_output_note": "lima ribu pelanggan, biaya satu kontak 12000 nilai harapan satu kontak rata rata 16859\nhubungi 250 nilai harapan bersih dalam juta rupiah 7.52\nhubungi 500 nilai harapan bersih dalam juta rupiah 13.6\nhubungi 1000 nilai harapan bersih dalam juta rupiah 22.7\nhubungi 2000 nilai harapan bersih dalam juta rupiah 33.0\nhubungi 5000 nilai harapan bersih dalam juta rupiah 24.29\njumlah optimal 2874 nilai 35.72 hubungi semua 24.29",
+              "explanation": "Kode mensimulasikan lima ribu pelanggan dengan peluang memesan dan nilai harapan enam puluh ribu rupiah kali peluang itu. Biaya satu kontak dua belas ribu rupiah. Pelanggan diurutkan menurut skor yang berkebisingan, lalu nilai bersih kumulatif dihitung untuk beberapa jumlah kontak."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa satu tujuan saja mengorbankan yang lain pada contoh banyak tujuan?",
+            "options": [
+              "Klik dan beli berkorelasi negatif di antara kandidat",
+              "Margin selalu nol"
+            ],
+            "answer_index": 0,
+            "explanation": "Korelasinya sekitar minus nol koma satu lima, dan urut klik saja menghasilkan beli rata rata rendah.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca kurva nilai",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca kurva nilai\n\nNilai harapan rata rata satu kontak sekitar enam belas ribu delapan ratus rupiah, lebih besar dari biaya, tetapi tidak semua pelanggan layak dihubungi. Nilai bersih naik dari sekitar tujuh koma lima juta untuk dua ratus lima puluh kontak ke sekitar tiga puluh tiga juta untuk dua ribu kontak, lalu turun ke sekitar dua puluh empat juta bila semua lima ribu dihubungi. Titik optimal ada di sekitar dua ribu delapan ratus tujuh puluh empat kontak dengan nilai sekitar tiga puluh lima koma tujuh juta."
+            },
+            {
+              "type": "text",
+              "markdown": "## Apa artinya\n\nMenghubungi semua pelanggan menghasilkan sekitar sepertiga lebih rendah daripada menghubungi hanya yang layak. Kurvanya datar di dekat puncak, jadi tidak perlu tepat di dua ribu delapan ratus tujuh puluh empat, dan selisih kecil di sekitarnya tidak berarti. Angka ini bergantung pada nilai dan biaya yang saya asumsikan, sehingga pada praktiknya keduanya harus diperkirakan dan diuji kepekaannya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Boleh abstain\n\nPada sebagian keputusan, model boleh menolak memutuskan dan menyerahkan kasus kepada manusia. Kompromi ini punya dua sisi: makin tinggi batas keyakinan, makin sedikit kasus yang diputuskan otomatis dan makin akurat yang diputuskan, tetapi makin banyak kasus yang memerlukan peninjau berbiaya."
+            },
+            {
+              "type": "code_example",
+              "filename": "abstain_dan_biaya.py",
+              "runnable": true,
+              "code": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\ndef buat(benih, n=10000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    y = (r.random(n) < sig(-0.3 + 1.6 * X[:, 0] + 1.0 * ((X[:, 1] > 0.3) & (X[:, 2] > 0)))).astype(int)\n    return X, y\nXtr, ytr = buat(1)\nXte, yte = buat(2)\nm = LogisticRegression(max_iter=1000).fit(Xtr, ytr)\np = m.predict_proba(Xte)[:, 1]\nkonf = np.maximum(p, 1 - p)\npred = (p >= 0.5).astype(int)\nc_salah, c_review = 20000, 3000\nprint(\"biaya salah dua puluh ribu, biaya tinjau manual tiga ribu\")\nfor b in (0.5, 0.6, 0.7, 0.8, 0.9):\n    ok = konf >= b\n    akurasi = float((pred[ok] == yte[ok]).mean()) if ok.any() else float(\"nan\")\n    biaya = ((~ok).sum() * c_review + (pred[ok] != yte[ok]).sum() * c_salah) / len(yte)\n    print(\"batas keyakinan\", b, \"cakupan\", round(float(ok.mean()), 3), \"akurasi di dalam cakupan\", round(akurasi, 3), \"biaya per tiket\", round(float(biaya)))",
+              "expected_output_note": "biaya salah dua puluh ribu, biaya tinjau manual tiga ribu\nbatas keyakinan 0.5 cakupan 1.0 akurasi di dalam cakupan 0.748 biaya per tiket 5036\nbatas keyakinan 0.6 cakupan 0.804 akurasi di dalam cakupan 0.794 biaya per tiket 3900\nbatas keyakinan 0.7 cakupan 0.604 akurasi di dalam cakupan 0.838 biaya per tiket 3148\nbatas keyakinan 0.8 cakupan 0.391 akurasi di dalam cakupan 0.891 biaya per tiket 2676\nbatas keyakinan 0.9 cakupan 0.171 akurasi di dalam cakupan 0.944 biaya per tiket 2678",
+              "explanation": "Kode melatih regresi logistik, menghitung keyakinan sebagai peluang yang lebih besar dari peluang kelas, lalu untuk beberapa batas keyakinan menghitung cakupan otomatis, akurasi di dalam cakupan, dan biaya per tiket bila salah keputusan bernilai dua puluh ribu rupiah dan tinjau manual tiga ribu rupiah."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca kompromi\n\nPada batas nol koma lima, cakupan seratus persen, akurasi nol koma tujuh empat delapan, dan biaya per tiket lima ribu tiga puluh enam rupiah. Pada batas nol koma tujuh, cakupan nol koma enam nol empat, akurasi nol koma delapan tiga delapan, dan biaya tiga ribu seratus empat puluh delapan. Pada batas nol koma delapan, cakupan nol koma tiga sembilan satu, akurasi nol koma delapan sembilan satu, dan biaya dua ribu enam ratus tujuh puluh enam. Pada batas nol koma sembilan, cakupan nol koma satu tujuh satu, akurasi nol koma sembilan empat empat, dan biaya dua ribu enam ratus tujuh puluh delapan."
+            }
+          ],
+          "quick_check": {
+            "question": "Aturan urutan apa yang mendekati pilihan sempurna pada contoh?",
+            "options": [
+              "Klik saja",
+              "Hasil kali klik, beli, dan margin"
+            ],
+            "answer_index": 1,
+            "explanation": "Nilainya sekitar dua koma empat juta lawan dua koma lima juta untuk pilihan sempurna.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Apa yang dipilih",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Apa yang dipilih\n\nBiaya terendah ada di batas nol koma delapan dan nol koma sembilan dengan selisih dua rupiah, jadi keduanya praktis sama, dan biaya turun sekitar empat puluh tujuh persen dari tanpa abstain. Akurasi yang tampak mengesankan di batas tinggi hanya berlaku untuk cakupan kecil. Karena itu, laporkan cakupan dan akurasi bersamaan, dan pilih batas dari biaya, bukan dari akurasi tertinggi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Aturan framing yang tertulis\n\nSemua pilihan di modul ini dapat dirangkum dalam aturan yang tertulis: jika kapasitas terbatas, framing peringkat; jika target kontinu dan keputusan memakai nilai, regresi; jika satu kategori dari banyak, klasifikasi multikelas; selain itu klasifikasi biner. Aturan seperti ini bukan hukum, tetapi titik awal yang dapat diperdebatkan dan diuji ulang."
+            },
+            {
+              "type": "code_example",
+              "filename": "aturan_framing.py",
+              "runnable": true,
+              "code": "KASUS = {\n    \"urutkan pelanggan untuk dihubungi dengan kuota\": {\"kapasitas_terbatas\": True, \"target_kontinu\": False, \"satu_dari_banyak\": False},\n    \"prakiraan nilai pesanan\": {\"kapasitas_terbatas\": False, \"target_kontinu\": True, \"satu_dari_banyak\": False},\n    \"tiket mendesak atau tidak\": {\"kapasitas_terbatas\": False, \"target_kontinu\": False, \"satu_dari_banyak\": False},\n    \"kategori tunggal tiket\": {\"kapasitas_terbatas\": False, \"target_kontinu\": False, \"satu_dari_banyak\": True},\n}\ndef pilih(k):\n    if k[\"kapasitas_terbatas\"]:\n        return \"peringkat\"\n    if k[\"target_kontinu\"]:\n        return \"regresi\"\n    if k[\"satu_dari_banyak\"]:\n        return \"klasifikasi multikelas\"\n    return \"klasifikasi biner\"\nfor nama, k in KASUS.items():\n    print(nama, \"framing\", pilih(k))",
+              "expected_output_note": "urutkan pelanggan untuk dihubungi dengan kuota framing peringkat\nprakiraan nilai pesanan framing regresi\ntiket mendesak atau tidak framing klasifikasi biner\nkategori tunggal tiket framing klasifikasi multikelas",
+              "explanation": "Kode menuliskan aturan pemilihan framing sebagai fungsi, lalu menerapkannya pada empat kasus layanan: urutan pelanggan dengan kuota, prakiraan nilai pesanan, tiket mendesak atau bukan, dan kategori tunggal tiket."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca aturan\n\nAturan memberi peringkat untuk kuota pelanggan, regresi untuk nilai pesanan, klasifikasi biner untuk tiket mendesak, dan klasifikasi multikelas untuk kategori tunggal. Urutan pemeriksaan penting: kapasitas diperiksa lebih dulu, jadi kasus yang punya kapasitas terbatas dan target kontinu mendapat peringkat, bukan regresi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mencatat asumsi\n\nSetiap framing membawa asumsi: kalibrasi yang cukup, biaya dan nilai yang stabil, kapasitas yang tidak berubah, dan jendela yang sesuai umpan balik. Tuliskan asumsi itu bersama framing, dan tentukan tanda tanda bahwa asumsi sudah tidak berlaku, misalnya biaya kontak naik atau kapasitas tim berubah."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menguji framing dengan murah\n\nSebelum membangun, bandingkan dua atau tiga framing pada data sederhana dengan ukuran yang sama dengan keputusan, seperti yang dilakukan pada modul ini. Bila hasilnya hampir sama, pilih yang paling mudah dijelaskan dan dipantau. Bila berbeda jelas, pilih menurut ukuran keputusan dan catat alasannya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi, peluang dan margin dibuat dengan sebaran yang saya pilih, nilai dan biaya adalah angka rekaan, dan kebisingan taksiran saya tambahkan agar urutan tidak sempurna. Hasil pada data nyata dapat berbeda, terutama bila peluang tidak terkalibrasi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: mengurutkan menurut satu tujuan saja padahal keputusan memuat beberapa; menindak semua kasus yang nilainya positif tanpa menghitung biaya; melaporkan akurasi tanpa cakupan; dan memilih framing tanpa menuliskan asumsinya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nKeputusan menggabungkan prediksi, nilai, dan biaya. Hasil kali peluang dan margin mengurutkan lebih baik daripada satu tujuan. Jumlah tindakan optimal ditentukan oleh biaya. Abstain menukar cakupan dengan akurasi. Aturan framing yang tertulis dapat diuji dan diperdebatkan."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa menghubungi semua pelanggan lebih rendah nilainya?",
+            "options": [
+              "Sebagian pelanggan bernilai harapan di bawah biaya kontak",
+              "Biaya kontak nol"
+            ],
+            "answer_index": 0,
+            "explanation": "Nilai bersih turun dari sekitar tiga puluh lima koma tujuh juta ke sekitar dua puluh empat juta.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H1-03-3-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `skor_gabungan(p1, p2, m)` yang mengembalikan daftar hasil kali `p1 * p2 * m` per posisi, tiap nilai dibulatkan tiga desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def skor_gabungan(p1, p2, m):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "skor_gabungan([0.5, 0.2], [0.4, 0.5], [100, 10])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert skor_gabungan([0.5, 0.2], [0.4, 0.5], [100, 10]) == [20.0, 1.0]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "skor_gabungan([], [], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert skor_gabungan([], [], []) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "skor_gabungan([0.333], [0.333], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert skor_gabungan([0.333], [0.333], [1]) == [0.111]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "skor_gabungan([1], [1], [0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert skor_gabungan([1], [1], [0]) == [0.0]"
+              }
+            ]
+          },
+          "hint": "Kalikan tiga elemen dengan zip dan bulatkan.",
+          "solution": "def skor_gabungan(p1, p2, m):\n    return [round(a * b * c, 3) for a, b, c in zip(p1, p2, m)]",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-03-3-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `k_terbaik(nilai, biaya)` yang mengurutkan `nilai` menurun, menjumlahkan `nilai - biaya` secara kumulatif, dan mengembalikan jumlah k yang membuat total kumulatif terbesar.",
+          "note": "Kembalikan nol bila tidak ada total yang positif, dan pilih k lebih kecil bila ada total sama.",
+          "filename": "solution.py",
+          "starter_code": "def k_terbaik(nilai, biaya):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "k_terbaik([100, 50, 10, 5], 20)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert k_terbaik([100, 50, 10, 5], 20) == 2"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "k_terbaik([5, 3], 20)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert k_terbaik([5, 3], 20) == 0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "k_terbaik([30, 30], 20)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert k_terbaik([30, 30], 20) == 2"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "k_terbaik([], 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert k_terbaik([], 1) == 0"
+              }
+            ]
+          },
+          "hint": "Perbarui jawaban hanya bila total kumulatif lebih besar dari yang terbaik sejauh ini.",
+          "solution": "def k_terbaik(nilai, biaya):\n    urut = sorted(nilai, reverse=True)\n    terbaik = 0\n    nilai_terbaik = 0.0\n    total = 0.0\n    for k, v in enumerate(urut, 1):\n        total += v - biaya\n        if total > nilai_terbaik:\n            nilai_terbaik = total\n            terbaik = k\n    return terbaik",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-03-3-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `akurasi_dengan_abstain(y, p, konf, batas)` yang menghitung cakupan, yaitu porsi indeks dengan `konf >= batas`, dan akurasi di dalam cakupan, masing masing dibulatkan tiga desimal.",
+          "note": "Kembalikan pasangan `(cakupan, akurasi)`. Bila tidak ada kasus dalam cakupan kembalikan `(0.0, None)`.",
+          "filename": "solution.py",
+          "starter_code": "def akurasi_dengan_abstain(y, p, konf, batas):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "akurasi_dengan_abstain([1, 0, 1, 0], [1, 0, 0...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_dengan_abstain([1, 0, 1, 0], [1, 0, 0, 0], [0.9, 0.8, 0.6, 0.55], 0.7) == (0.5, 1.0)"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "akurasi_dengan_abstain([1], [1], [0.5], 0.9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_dengan_abstain([1], [1], [0.5], 0.9) == (0.0, None)"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "akurasi_dengan_abstain([1, 0], [1, 1], [0.9, ...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_dengan_abstain([1, 0], [1, 1], [0.9, 0.9], 0.5) == (1.0, 0.5)"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "akurasi_dengan_abstain([1, 1, 1], [1, 1, 0], ...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_dengan_abstain([1, 1, 1], [1, 1, 0], [0.9, 0.9, 0.9], 0.9) == (1.0, 0.667)"
+              }
+            ]
+          },
+          "hint": "Pilih indeks dengan keyakinan cukup, lalu hitung akurasi hanya pada indeks itu.",
+          "solution": "def akurasi_dengan_abstain(y, p, konf, batas):\n    idx = [i for i, c in enumerate(konf) if c >= batas]\n    if not idx:\n        return (0.0, None)\n    cakupan = round(len(idx) / len(y), 3)\n    akurasi = round(sum(1 for i in idx if y[i] == p[i]) / len(idx), 3)\n    return (cakupan, akurasi)",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H1-03-3-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `pilih_framing(kapasitas_terbatas, target_kontinu, satu_dari_banyak)` yang mengembalikan salah satu dari `\"peringkat\"`, `\"regresi\"`, `\"klasifikasi multikelas\"`, dan `\"klasifikasi biner\"`.",
+          "note": "Periksa dalam urutan itu dan kembalikan yang pertama yang berlaku. Bila tidak ada yang berlaku kembalikan `\"klasifikasi biner\"`.",
+          "filename": "solution.py",
+          "starter_code": "def pilih_framing(kapasitas_terbatas, target_kontinu, satu_dari_banyak):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "pilih_framing(True, True, True)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_framing(True, True, True) == \"peringkat\""
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "pilih_framing(False, True, False)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_framing(False, True, False) == \"regresi\""
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "pilih_framing(False, False, True)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_framing(False, False, True) == \"klasifikasi multikelas\""
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "pilih_framing(False, False, False)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_framing(False, False, False) == \"klasifikasi biner\""
+              }
+            ]
+          },
+          "hint": "Tulis rangkaian if berurutan sesuai urutan pemeriksaan.",
+          "solution": "def pilih_framing(kapasitas_terbatas, target_kontinu, satu_dari_banyak):\n    if kapasitas_terbatas:\n        return \"peringkat\"\n    if target_kontinu:\n        return \"regresi\"\n    if satu_dari_banyak:\n        return \"klasifikasi multikelas\"\n    return \"klasifikasi biner\"",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Mengapa satu tujuan saja mengorbankan yang lain pada contoh banyak tujuan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Klik dan beli berkorelasi negatif di antara kandidat",
+              "description": ""
+            },
+            {
+              "label": "Margin selalu nol",
+              "description": ""
+            },
+            {
+              "label": "Model rusak",
+              "description": ""
+            },
+            {
+              "label": "Datanya kecil",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Korelasi.",
+          "explanation": "Korelasinya sekitar minus nol koma satu lima, dan urut klik saja menghasilkan beli rata rata rendah."
+        },
+        {
+          "q": "Aturan urutan apa yang mendekati pilihan sempurna pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Hasil kali klik, beli, dan margin",
+              "description": ""
+            },
+            {
+              "label": "Klik saja",
+              "description": ""
+            },
+            {
+              "label": "Beli saja",
+              "description": ""
+            },
+            {
+              "label": "Acak",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Nilai harapan.",
+          "explanation": "Nilainya sekitar dua koma empat juta lawan dua koma lima juta untuk pilihan sempurna."
+        },
+        {
+          "q": "Mengapa menghubungi semua pelanggan lebih rendah nilainya?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sebagian pelanggan bernilai harapan di bawah biaya kontak",
+              "description": ""
+            },
+            {
+              "label": "Biaya kontak nol",
+              "description": ""
+            },
+            {
+              "label": "Semua pelanggan sama",
+              "description": ""
+            },
+            {
+              "label": "Pelanggan tidak bisa dihubungi",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Kurva.",
+          "explanation": "Nilai bersih turun dari sekitar tiga puluh lima koma tujuh juta ke sekitar dua puluh empat juta."
+        },
+        {
+          "q": "Mengapa akurasi di batas keyakinan tinggi tidak boleh dilaporkan sendirian?",
+          "code": null,
+          "options": [
+            {
+              "label": "Ia hanya berlaku untuk cakupan kecil",
+              "description": ""
+            },
+            {
+              "label": "Ia selalu salah",
+              "description": ""
+            },
+            {
+              "label": "Ia tidak bisa dihitung",
+              "description": ""
+            },
+            {
+              "label": "Batas tidak berpengaruh",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Cakupan.",
+          "explanation": "Pada batas nol koma sembilan akurasi sekitar nol koma sembilan empat empat dengan cakupan sekitar nol koma satu tujuh satu."
+        },
+        {
+          "q": "Mengapa urutan pemeriksaan pada aturan framing penting?",
+          "code": null,
+          "options": [
+            {
+              "label": "Kasus dengan beberapa sifat harus mendapat satu jawaban yang konsisten",
+              "description": ""
+            },
+            {
+              "label": "Urutan tidak penting",
+              "description": ""
+            },
+            {
+              "label": "Agar kode lebih panjang",
+              "description": ""
+            },
+            {
+              "label": "Agar akurasi naik",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Satu jawaban.",
+          "explanation": "Kapasitas diperiksa lebih dulu sehingga kasus berkapasitas terbatas dan target kontinu mendapat peringkat."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Mengurutkan menurut satu tujuan padahal keputusan memuat beberapa. Lebih baik: Gabungkan peluang dan nilai menjadi nilai harapan per kasus.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Mengurutkan menurut satu tujuan padahal keputusan memuat beberapa.",
+          "fix": "Gabungkan peluang dan nilai menjadi nilai harapan per kasus."
+        },
+        {
+          "mistake": "Menindak semua kasus yang nilai harapannya positif tanpa melihat kurva kumulatif.",
+          "fix": "Urutkan kasus, hitung nilai bersih kumulatif, dan pilih titik tertinggi."
+        },
+        {
+          "mistake": "Melaporkan akurasi tanpa cakupan saat model boleh abstain.",
+          "fix": "Laporkan cakupan, akurasi, dan biaya per kasus bersamaan."
+        }
+      ],
+      "summary": [
+        "Gabungkan prediksi dan nilai menjadi nilai harapan sebelum mengurutkan.",
+        "Jumlah tindakan optimal ditentukan oleh biaya dan kurva nilai kumulatif.",
+        "Abstain menukar cakupan dengan akurasi, jadi laporkan keduanya.",
+        "Aturan framing yang tertulis dapat diuji, diperdebatkan, dan diperbarui."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Banyak tujuan, biaya, dan keputusan: dari skor ke tindakan"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat empat ribu kandidat dengan peluang klik, peluang beli, dan margin, lalu memilih dua ratus teratas dengan empat aturan urutan: menurut klik saja, menurut beli saja, menurut hasil kali klik beli dan margin, dan menurut hasil kali klik dan beli. Nilai harapan nyata dihitung dari peluang sebenarnya, sedangkan pengurutan memakai taksiran yang diberi kebisingan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nr = np.random.default_rng(11)\nn = 4000\npk = sig(r.normal(-1.0, 1.0, n))\npb = sig(r.normal(-1.5, 1.0, n))\npb = np.clip(pb * (1 - 0.6 * (pk - pk.mean())), 0.01, 0.99)\nmargin = np.exp(r.normal(10.5, 0.5, n))\nest = lambda p: np.clip(p * np.exp(r.normal(0, 0.15, n)), 0.001, 0.999)\nek, eb = est(pk), est(pb)\nK = 200\nnilai = pk * pb * margin\nprint(\"empat ribu kandidat, pilih dua ratus, nilai harapan nyata dalam juta rupiah\")\nfor nama, s in ((\"urut peluang klik\", ek), (\"urut peluang beli\", eb), (\"urut klik kali beli kali margin\", ek * eb * margin), (\"urut klik kali beli\", ek * eb)):\n    top = np.argsort(-s)[:K]\n    print(nama, round(float(nilai[top].sum() / 1e6), 1), \"rata rata klik\", round(float(pk[top].mean()), 3), \"rata rata beli\", round(float(pb[top].mean()), 3))\nprint(\"pilihan sempurna\", round(float(np.sort(nilai)[::-1][:K].sum() / 1e6), 1))\nprint(\"korelasi klik dan beli di antara kandidat\", round(float(np.corrcoef(pk, pb)[0, 1]), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan lima ribu pelanggan dengan peluang memesan dan nilai harapan enam puluh ribu rupiah kali peluang itu. Biaya satu kontak dua belas ribu rupiah. Pelanggan diurutkan menurut skor yang berkebisingan, lalu nilai bersih kumulatif dihitung untuk beberapa jumlah kontak."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\nr = np.random.default_rng(13)\nn = 5000\nX = r.normal(0, 1, (n, 3))\npesan = sig(-1.2 + 1.2 * X[:, 0])\nnilai = pesan * 60000\nskor = pesan * np.exp(r.normal(0, 0.25, n))\nbiaya = 12000\nurut = np.argsort(-skor)\nkum = np.cumsum(nilai[urut] - biaya)\nk_opt = int(np.argmax(kum)) + 1\nprint(\"lima ribu pelanggan, biaya satu kontak\", biaya, \"nilai harapan satu kontak rata rata\", round(float(nilai.mean())))\nfor k in (250, 500, 1000, 2000, 5000):\n    print(\"hubungi\", k, \"nilai harapan bersih dalam juta rupiah\", round(float(kum[k - 1] / 1e6), 2))\nprint(\"jumlah optimal\", k_opt, \"nilai\", round(float(kum[k_opt - 1] / 1e6), 2), \"hubungi semua\", round(float(kum[-1] / 1e6), 2))"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik, menghitung keyakinan sebagai peluang yang lebih besar dari peluang kelas, lalu untuk beberapa batas keyakinan menghitung cakupan otomatis, akurasi di dalam cakupan, dan biaya per tiket bila salah keputusan bernilai dua puluh ribu rupiah dan tinjau manual tiga ribu rupiah."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport numpy as np\nfrom sklearn.linear_model import LogisticRegression, LinearRegression\nfrom sklearn.tree import DecisionTreeClassifier\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\n\ndef sig(a):\n    return 1 / (1 + np.exp(-a))\n\ndef rank(v):\n    return np.argsort(np.argsort(v)).astype(float)\n\ndef spear(a, b):\n    return float(np.corrcoef(rank(a), rank(b))[0, 1])\n\ndef buat_pelanggan(benih=1, n=8000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    laju = np.exp(-3.2 + 0.7 * X[:, 0] + 0.4 * X[:, 1] - 0.2 * X[:, 2])\n    T = r.exponential(1 / laju)\n    return X, T\n\ndef buat(benih, n=10000):\n    r = np.random.default_rng(benih)\n    X = r.normal(0, 1, (n, 3))\n    y = (r.random(n) < sig(-0.3 + 1.6 * X[:, 0] + 1.0 * ((X[:, 1] > 0.3) & (X[:, 2] > 0)))).astype(int)\n    return X, y\nXtr, ytr = buat(1)\nXte, yte = buat(2)\nm = LogisticRegression(max_iter=1000).fit(Xtr, ytr)\np = m.predict_proba(Xte)[:, 1]\nkonf = np.maximum(p, 1 - p)\npred = (p >= 0.5).astype(int)\nc_salah, c_review = 20000, 3000\nprint(\"biaya salah dua puluh ribu, biaya tinjau manual tiga ribu\")\nfor b in (0.5, 0.6, 0.7, 0.8, 0.9):\n    ok = konf >= b\n    akurasi = float((pred[ok] == yte[ok]).mean()) if ok.any() else float(\"nan\")\n    biaya = ((~ok).sum() * c_review + (pred[ok] != yte[ok]).sum() * c_salah) / len(yte)\n    print(\"batas keyakinan\", b, \"cakupan\", round(float(ok.mean()), 3), \"akurasi di dalam cakupan\", round(akurasi, 3), \"biaya per tiket\", round(float(biaya)))"
+          },
+          {
+            "type": "text",
+            "source": "Kode menuliskan aturan pemilihan framing sebagai fungsi, lalu menerapkannya pada empat kasus layanan: urutan pelanggan dengan kuota, prakiraan nilai pesanan, tiket mendesak atau bukan, dan kategori tunggal tiket."
+          },
+          {
+            "type": "code",
+            "source": "KASUS = {\n    \"urutkan pelanggan untuk dihubungi dengan kuota\": {\"kapasitas_terbatas\": True, \"target_kontinu\": False, \"satu_dari_banyak\": False},\n    \"prakiraan nilai pesanan\": {\"kapasitas_terbatas\": False, \"target_kontinu\": True, \"satu_dari_banyak\": False},\n    \"tiket mendesak atau tidak\": {\"kapasitas_terbatas\": False, \"target_kontinu\": False, \"satu_dari_banyak\": False},\n    \"kategori tunggal tiket\": {\"kapasitas_terbatas\": False, \"target_kontinu\": False, \"satu_dari_banyak\": True},\n}\ndef pilih(k):\n    if k[\"kapasitas_terbatas\"]:\n        return \"peringkat\"\n    if k[\"target_kontinu\"]:\n        return \"regresi\"\n    if k[\"satu_dari_banyak\"]:\n        return \"klasifikasi multikelas\"\n    return \"klasifikasi biner\"\nfor nama, k in KASUS.items():\n    print(nama, \"framing\", pilih(k))"
+          }
+        ]
+      }
+    }
+  ],
+  "video": {
+    "needed": false,
+    "kind": "none",
+    "reason": "Isi modul berupa konsep dan kode yang cukup jelas dalam teks.",
+    "brief": []
+  },
+  "references": [
+    {
+      "book": "Designing Machine Learning Systems (Chip Huyen)",
+      "chapters": "bab 1"
+    },
+    {
+      "book": "Machine Learning Yearning (Andrew Ng)",
+      "chapters": "bab 1 sampai 4"
+    }
+  ]
+}

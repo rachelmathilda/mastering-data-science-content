@@ -1,0 +1,1755 @@
+{
+  "schema_version": 2,
+  "course_id": "H2",
+  "module_no": 4,
+  "title": "Batch dan stream",
+  "estimated_minutes": 105,
+  "learning_outcomes": [
+    "Mengukur kesegaran fitur dan memilih jendela serta toleransi keterlambatan",
+    "Menjelaskan skew, semantik pengiriman, dan kebocoran waktu dengan angka",
+    "Memilih jenis pemrosesan dan memantau kesegaran dengan persentil"
+  ],
+  "lesson_count": 3,
+  "exercise_count": 12,
+  "practice_preview": {
+    "lesson_id": "H2-04-1",
+    "exercise_id": "H2-04-1-ex4",
+    "level_label": "Tantangan",
+    "code_preview": "def throughput(n, overhead, per_item, ukuran):\n    ..."
+  },
+  "lessons": [
+    {
+      "lesson_id": "H2-04-1",
+      "title": "Batch lawan stream: kesegaran, jendela, dan waktu kejadian",
+      "estimated_minutes": 35,
+      "read_minutes": 8,
+      "objectives": [
+        "Mengukur seberapa usang fitur pada interval batch yang berbeda",
+        "Membandingkan jendela tumbling dengan jendela geser pada ledakan kejadian",
+        "Menghitung harga toleransi keterlambatan pada waktu kejadian",
+        "Menimbang ukuran batch antara throughput dan latensi"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Dua cara memproses data",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Dua cara memproses data\n\nPemrosesan batch mengumpulkan data dalam jumlah besar lalu mengolahnya sekaligus pada jadwal tertentu, misalnya tiap malam. Pemrosesan stream mengolah kejadian satu per satu atau dalam kelompok kecil begitu kejadian itu tiba. Keduanya bukan soal mana yang modern, tetapi soal berapa cepat hasil harus tersedia dan berapa biaya yang pantas untuk kecepatan itu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesegaran fitur\n\nBagi sistem ML, pertanyaan utamanya adalah seberapa segar sebuah fitur saat dipakai. Fitur yang dihitung semalam sudah usang ketika pelanggan membayar sore hari. Pelajaran ini mengukur keusangan itu pada beberapa interval, memakai fitur jumlah transaksi dalam enam puluh menit terakhir milik dua ratus pengguna simulasi."
+            },
+            {
+              "type": "code_example",
+              "filename": "kesegaran_fitur.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(1)\nn_user = 200\nmenit = 3 * 1440\nlaju = r.uniform(0.01, 0.1, n_user)\nkejadian = [np.sort(r.uniform(0, menit, int(r.poisson(l * menit)))) for l in laju]\ndef hitung(u, s):\n    e = kejadian[u]\n    return int(np.searchsorted(e, s, side=\"right\") - np.searchsorted(e, s - 60, side=\"right\"))\nwaktu = r.uniform(2880, 4320, 25)\nprint(\"fitur: jumlah transaksi dalam enam puluh menit terakhir, dua ratus pengguna, dua puluh lima waktu tanya\")\nprint(\"interval menit | usia rata rata menit | bagian nilai salah | galat absolut rata rata\")\nfor interval in [1440, 360, 60, 15, 1, 0.05]:\n    usia = []\n    salah = 0\n    galat = 0\n    total = 0\n    for u in range(n_user):\n        for t in waktu:\n            s = t - 0.05 if interval < 1 else math.floor(t / interval) * interval\n            usia.append(t - s)\n            a = hitung(u, t)\n            b = hitung(u, s)\n            salah += int(a != b)\n            galat += abs(a - b)\n            total += 1\n    print(interval, round(float(np.mean(usia)), 2), round(salah / total, 3), round(galat / total, 3))",
+              "expected_output_note": "fitur: jumlah transaksi dalam enam puluh menit terakhir, dua ratus pengguna, dua puluh lima waktu tanya\ninterval menit | usia rata rata menit | bagian nilai salah | galat absolut rata rata\n1440 745.48 0.824 1.966\n360 198.28 0.803 1.829\n60 32.68 0.718 1.369\n15 7.48 0.406 0.538\n1 0.56 0.057 0.058\n0.05 0.05 0.005 0.005",
+              "explanation": "Kode membuat kejadian transaksi untuk dua ratus pengguna selama tiga hari, lalu membandingkan nilai fitur yang dibaca dari snapshot batch pada berbagai interval dengan nilai yang benar pada saat tanya. Interval kecil mewakili stream dengan jeda tiga detik."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca keusangan\n\nPada interval sehari, usia rata rata fitur sekitar tujuh ratus empat puluh lima menit dan sekitar delapan puluh dua persen nilainya berbeda dari yang benar. Pada interval enam puluh menit usia rata rata sekitar tiga puluh dua menit dan sekitar tujuh puluh dua persen masih salah. Baru pada interval satu menit bagian yang salah turun menjadi sekitar enam persen, dan pada jeda stream yang sangat kecil hanya sekitar setengah persen."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengapa keusangan itu berarti\n\nFitur yang diukur pada jendela satu jam berubah cepat, sehingga snapshot yang berumur setengah jam hampir selalu berbeda dari kenyataan. Fitur yang bergerak lambat, seperti usia akun, hampir tidak terpengaruh interval. Jadi kebutuhan stream ditentukan oleh seberapa cepat fitur berubah dan seberapa besar kerugian bila prediksi memakai nilai lama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Jendela waktu\n\nPemrosesan stream mengagregasi kejadian dalam jendela waktu. Jendela tumbling membagi waktu ke potongan tetap yang tidak tumpang tindih. Jendela geser bergerak terus dan selalu menghitung kejadian pada rentang terakhir. Pilihan jendela dapat menentukan apakah sebuah ledakan terdeteksi atau tidak."
+            },
+            {
+              "type": "code_example",
+              "filename": "tumbling_atau_geser.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(2)\nlatar = np.sort(r.uniform(0, 120, r.poisson(120)))\nledakan = np.sort(r.uniform(56, 64, 80))\ne = np.sort(np.concatenate([latar, ledakan]))\ntumbling = {}\nfor t in e:\n    k = int(t // 10) * 10\n    tumbling[k] = tumbling.get(k, 0) + 1\nprint(\"jendela tumbling sepuluh menit\")\nfor k in sorted(tumbling):\n    print(k, tumbling[k])\ngeser = []\nfor t in np.arange(10, 120.1, 1.0):\n    n = int(np.searchsorted(e, t, side=\"right\") - np.searchsorted(e, t - 10, side=\"right\"))\n    geser.append((float(t), n))\nmt = max(tumbling.values())\nms, ts = max((n, t) for t, n in geser)\nprint(\"nilai tertinggi tumbling\", mt)\nprint(\"nilai tertinggi geser\", ms, \"pada menit\", ts)\nprint(\"ambang enam puluh: alarm tumbling\", mt >= 60, \"alarm geser\", ms >= 60)\nprint(\"total kejadian\", len(e), \"ledakan\", len(ledakan))",
+              "expected_output_note": "jendela tumbling sepuluh menit\n0 11\n10 9\n20 11\n30 7\n40 8\n50 45\n60 56\n70 11\n80 9\n90 9\n100 8\n110 8\nnilai tertinggi tumbling 56\nnilai tertinggi geser 92 pada menit 64.0\nambang enam puluh: alarm tumbling False alarm geser True\ntotal kejadian 192 ledakan 80",
+              "explanation": "Kode membuat kejadian latar selama seratus dua puluh menit lalu menambahkan ledakan delapan puluh kejadian antara menit lima puluh enam dan enam puluh empat. Kode menghitung jumlah per jendela tumbling sepuluh menit dan per jendela geser sepuluh menit, lalu memeriksa apakah ambang enam puluh terlewati."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa fitur jumlah transaksi satu jam terakhir butuh snapshot yang sering?",
+            "options": [
+              "Nilainya berubah cepat sehingga snapshot lama hampir selalu berbeda dari kenyataan",
+              "Datanya sangat besar"
+            ],
+            "answer_index": 0,
+            "explanation": "Pada interval enam puluh menit sekitar tujuh puluh dua persen nilai masih salah.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca ledakan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca ledakan\n\nLedakan melintasi batas menit enam puluh, sehingga terbelah ke dua jendela tumbling yang masing masing hanya berisi empat puluh lima dan lima puluh enam kejadian. Keduanya di bawah ambang enam puluh, jadi tidak ada alarm. Jendela geser menangkap seluruh ledakan dan mencapai sembilan puluh dua kejadian pada menit enam puluh empat, sehingga alarm berbunyi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pelajaran dari ledakan\n\nBatas jendela tumbling bersifat sembarang, dan ledakan yang jatuh di batas bisa lolos. Harga jendela geser adalah komputasi dan keadaan yang lebih banyak, karena nilai harus diperbarui lebih sering. Untuk deteksi anomali yang tidak boleh melewatkan lonjakan, jendela geser biasanya sepadan dengan harganya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Waktu kejadian dan waktu proses\n\nKejadian tidak tiba sesuai urutan terjadinya. Ada jeda jaringan, antrean, dan perangkat yang sempat luring. Karena itu kita membedakan waktu kejadian, kapan sesuatu terjadi, dari waktu proses, kapan sistem melihatnya. Agregasi yang benar memakai waktu kejadian, sehingga sistem harus memutuskan berapa lama menunggu kejadian yang terlambat."
+            },
+            {
+              "type": "code_example",
+              "filename": "toleransi_terlambat.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(3)\nn = 100000\njeda = r.lognormal(math.log(2.0), 1.2, n)\nprint(\"seratus ribu kejadian, jeda proses lognormal dengan median dua detik\")\nprint(\"median jeda\", round(float(np.median(jeda)), 2), \"persentil sembilan puluh lima\", round(float(np.percentile(jeda, 95)), 2), \"persentil sembilan puluh sembilan\", round(float(np.percentile(jeda, 99)), 2))\nprint(\"toleransi detik | bagian dibuang sebagai terlambat | hasil jendela terlambat menunggu detik\")\nfor w in [0, 1, 5, 30, 120, 600]:\n    dibuang = float(np.mean(jeda > w))\n    print(w, round(dibuang, 4), w)",
+              "expected_output_note": "seratus ribu kejadian, jeda proses lognormal dengan median dua detik\nmedian jeda 2.0 persentil sembilan puluh lima 14.22 persentil sembilan puluh sembilan 32.81\ntoleransi detik | bagian dibuang sebagai terlambat | hasil jendela terlambat menunggu detik\n0 1.0 0\n1 0.7191 1\n5 0.2239 5\n30 0.0121 30\n120 0.0003 120\n600 0.0 600",
+              "explanation": "Kode membuat seratus ribu kejadian dengan jeda proses berdistribusi lognormal dan median dua detik. Untuk beberapa nilai toleransi, kode menghitung bagian kejadian yang terlambat melewati toleransi dan dibuang dari jendela."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca harga toleransi\n\nMedian jeda dua detik, tetapi persentil sembilan puluh lima sudah sekitar empat belas detik dan persentil sembilan puluh sembilan sekitar tiga puluh tiga detik. Toleransi satu detik membuang sekitar tujuh puluh dua persen kejadian, toleransi lima detik sekitar dua puluh dua persen, toleransi tiga puluh detik sekitar satu persen, dan toleransi seratus dua puluh detik hanya sekitar tiga per sepuluh ribu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pertukaran yang tak terhindarkan\n\nMenunggu lebih lama mengurangi kejadian yang dibuang, tetapi hasil jendela terlambat sebanyak toleransi itu. Tidak ada toleransi yang gratis: yang bisa dilakukan adalah memilihnya dari ekor distribusi jeda yang terukur, bukan dari tebakan. Kejadian yang tetap terlambat sebaiknya ditulis ke jalur koreksi, bukan lenyap."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ukuran batch\n\nBahkan sistem stream sering memproses dalam kelompok kecil yang disebut micro-batch. Tiap panggilan memiliki biaya tetap, seperti membuka koneksi atau menulis ke disk, sehingga kelompok yang lebih besar memberi throughput lebih tinggi. Namun kelompok besar membuat kejadian menunggu sampai kelompok penuh."
+            },
+            {
+              "type": "code_example",
+              "filename": "ukuran_batch.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\nlaju = 500.0\noverhead = 10.0\nper_item = 0.2\nprint(\"model biaya: overhead sepuluh milidetik per panggilan, nol koma dua milidetik per butir, kedatangan lima ratus per detik\")\nprint(\"ukuran batch | throughput butir per detik | tunggu rata rata ms | latensi rata rata ms\")\ndata = list(range(1, 1001))\nsatu = sum(data)\nfor ukuran in [1, 10, 100, 1000, 10000]:\n    proses = overhead + per_item * ukuran\n    throughput = ukuran / proses * 1000\n    tunggu = (ukuran - 1) / 2 / laju * 1000\n    print(ukuran, round(throughput, 1), round(tunggu, 1), round(tunggu + proses, 1))\ntotal = 0\nfor i in range(0, len(data), 100):\n    total += sum(data[i:i + 100])\nprint(\"hasil per batch sama dengan hasil total\", total == satu)",
+              "expected_output_note": "model biaya: overhead sepuluh milidetik per panggilan, nol koma dua milidetik per butir, kedatangan lima ratus per detik\nukuran batch | throughput butir per detik | tunggu rata rata ms | latensi rata rata ms\n1 98.0 0.0 10.2\n10 833.3 9.0 21.0\n100 3333.3 99.0 129.0\n1000 4761.9 999.0 1209.0\n10000 4975.1 9999.0 12009.0\nhasil per batch sama dengan hasil total True",
+              "explanation": "Kode memakai model biaya: sepuluh milidetik overhead per panggilan, nol koma dua milidetik per butir, dan kedatangan lima ratus butir per detik. Untuk beberapa ukuran batch kode menghitung throughput, waktu tunggu rata rata, dan latensi rata rata, lalu memastikan hasil per batch sama dengan hasil total."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa ledakan di contoh lolos dari jendela tumbling?",
+            "options": [
+              "Ledakan terlalu kecil",
+              "Ledakan terbelah oleh batas menit enam puluh menjadi dua bagian di bawah ambang"
+            ],
+            "answer_index": 1,
+            "explanation": "Jendela itu berisi empat puluh lima dan lima puluh enam kejadian.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca pertukaran",
+          "read_minutes": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca pertukaran\n\nDengan ukuran satu, throughput hanya sekitar sembilan puluh delapan butir per detik, di bawah laju datang, dengan latensi sekitar sepuluh milidetik. Ukuran seratus memberi sekitar tiga ribu tiga ratus butir per detik dengan latensi sekitar seratus dua puluh sembilan milidetik. Ukuran seribu menaikkan throughput hanya sedikit lagi, tetapi latensinya sekitar seribu dua ratus milidetik, dan ukuran sepuluh ribu mendekati dua belas detik."
+            },
+            {
+              "type": "text",
+              "markdown": "## Titik yang masuk akal\n\nSetelah throughput melewati laju datang, menambah ukuran batch hampir tidak menambah manfaat tetapi terus menambah latensi. Ukuran yang layak biasanya yang pertama menaikkan throughput di atas laju datang dengan margin aman. Hasil per batch tetap sama dengan hasil total, jadi pilihan ini hanya soal waktu, bukan kebenaran."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kapan batch sudah cukup\n\nTidak semua fitur butuh stream. Fitur yang berubah lambat, seperti kategori favorit pelanggan selama setahun terakhir, cukup dihitung tiap malam, dan memaksanya menjadi stream hanya menambah biaya serta titik kegagalan. Aturan yang berguna: mulailah dengan batch, ukur kerugian akibat keusangan, dan pindahkan ke stream hanya fitur yang kerugiannya nyata dan bisa dinyatakan dalam angka."
+            },
+            {
+              "type": "text",
+              "markdown": "## Biaya tersembunyi stream\n\nPipeline stream menuntut pemantauan terus menerus, penanganan kejadian terlambat dan ganda, serta keadaan yang harus dipulihkan setelah gangguan. Biaya ini sering lebih besar daripada biaya komputasinya. Karena itu keputusan memilih stream harus membandingkan keuntungan kesegaran dengan beban operasional yang akan ditanggung tim, bukan hanya dengan kecepatan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi, biaya batch memakai model hitung dengan parameter yang dipilih dan bukan pengukuran pada sistem nyata, dan angka keterlambatan bergantung pada distribusi lognormal yang diasumsikan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: memilih interval batch tanpa mengukur seberapa cepat fitur berubah; memakai jendela tumbling untuk deteksi lonjakan; menebak toleransi keterlambatan tanpa melihat ekor jeda; dan menaikkan ukuran batch terus setelah throughput melewati laju datang."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nKesegaran fitur diukur, bukan diasumsikan. Jendela geser menangkap ledakan yang lolos dari tumbling. Toleransi keterlambatan membeli kelengkapan dengan menunggu. Ukuran batch menukar throughput dengan latensi."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang dibayar saat toleransi keterlambatan dinaikkan?",
+            "options": [
+              "Hasil jendela terlambat sebesar toleransi itu",
+              "Akurasi turun"
+            ],
+            "answer_index": 0,
+            "explanation": "Menunggu mengurangi kejadian yang dibuang tetapi menunda hasil.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H2-04-1-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `usia_rata_rata(interval)` yang mengembalikan usia rata rata fitur bila snapshot dibuat tiap `interval` menit dan pertanyaan datang merata, yaitu setengah interval.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def usia_rata_rata(interval):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "usia_rata_rata(60)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert usia_rata_rata(60) == 30.0"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "usia_rata_rata(1440)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert usia_rata_rata(1440) == 720.0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "usia_rata_rata(0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert usia_rata_rata(0) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "usia_rata_rata(1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert usia_rata_rata(1) == 0.5"
+              }
+            ]
+          },
+          "hint": "Bagi interval dengan dua.",
+          "solution": "def usia_rata_rata(interval):\n    return interval / 2",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-04-1-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `jendela_tumbling(waktu, lebar)` yang menghitung kejadian per jendela.",
+          "note": "Kembalikan kamus dari awal jendela ke jumlah kejadian, dengan awal jendela kelipatan `lebar`.",
+          "filename": "solution.py",
+          "starter_code": "def jendela_tumbling(waktu, lebar):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "jendela_tumbling([0, 1, 5, 6, 11], 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert jendela_tumbling([0, 1, 5, 6, 11], 5) == {0: 2, 5: 2, 10: 1}"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "jendela_tumbling([], 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert jendela_tumbling([], 5) == {}"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "jendela_tumbling([4], 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert jendela_tumbling([4], 5) == {0: 1}"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "jendela_tumbling([5], 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert jendela_tumbling([5], 5) == {5: 1}"
+              }
+            ]
+          },
+          "hint": "Awal jendela adalah t dibagi lebar, dibulatkan ke bawah, dikali lebar.",
+          "solution": "def jendela_tumbling(waktu, lebar):\n    hasil = {}\n    for t in waktu:\n        k = int(t // lebar) * lebar\n        hasil[k] = hasil.get(k, 0) + 1\n    return hasil",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-04-1-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `hitung_telat(kejadian, toleransi)` untuk daftar pasangan `(waktu_kejadian, waktu_proses)`.",
+          "note": "Hitung kejadian yang selisih proses dikurangi kejadian lebih besar dari `toleransi`.",
+          "filename": "solution.py",
+          "starter_code": "def hitung_telat(kejadian, toleransi):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "hitung_telat([(0, 3), (1, 2), (5, 12)], 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hitung_telat([(0, 3), (1, 2), (5, 12)], 2) == 2"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "hitung_telat([], 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hitung_telat([], 1) == 0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "hitung_telat([(1, 3)], 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hitung_telat([(1, 3)], 2) == 0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "hitung_telat([(1, 4)], 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hitung_telat([(1, 4)], 2) == 1"
+              }
+            ]
+          },
+          "hint": "Selisih tepat sama dengan toleransi belum dianggap terlambat.",
+          "solution": "def hitung_telat(kejadian, toleransi):\n    return sum(1 for e, p in kejadian if p - e > toleransi)",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-04-1-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `throughput(n, overhead, per_item, ukuran)` yang mengembalikan butir per satuan waktu, dibulatkan tiga desimal.",
+          "note": "Banyak panggilan adalah `n` dibagi `ukuran` dibulatkan ke atas, total waktu adalah panggilan kali `overhead` ditambah `n` kali `per_item`, dan nol bila `n` nol.",
+          "filename": "solution.py",
+          "starter_code": "def throughput(n, overhead, per_item, ukuran):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "throughput(1000, 10, 1, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert throughput(1000, 10, 1, 1) == 0.091"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "throughput(1000, 10, 1, 100)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert throughput(1000, 10, 1, 100) == 0.909"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "throughput(1000, 10, 1, 1000)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert throughput(1000, 10, 1, 1000) == 0.99"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "throughput(0, 10, 1, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert throughput(0, 10, 1, 5) == 0.0"
+              }
+            ]
+          },
+          "hint": "Pembulatan ke atas bilangan bulat dapat ditulis dengan pembagian lantai negatif.",
+          "solution": "def throughput(n, overhead, per_item, ukuran):\n    if n == 0:\n        return 0.0\n    panggilan = -(-n // ukuran)\n    total = panggilan * overhead + n * per_item\n    return round(n / total, 3)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Mengapa fitur jumlah transaksi satu jam terakhir butuh snapshot yang sering?",
+          "code": null,
+          "options": [
+            {
+              "label": "Nilainya berubah cepat sehingga snapshot lama hampir selalu berbeda dari kenyataan",
+              "description": ""
+            },
+            {
+              "label": "Datanya sangat besar",
+              "description": ""
+            },
+            {
+              "label": "Modelnya rumit",
+              "description": ""
+            },
+            {
+              "label": "Basis datanya lambat",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Seberapa cepat berubah.",
+          "explanation": "Pada interval enam puluh menit sekitar tujuh puluh dua persen nilai masih salah."
+        },
+        {
+          "q": "Mengapa ledakan di contoh lolos dari jendela tumbling?",
+          "code": null,
+          "options": [
+            {
+              "label": "Ledakan terbelah oleh batas menit enam puluh menjadi dua bagian di bawah ambang",
+              "description": ""
+            },
+            {
+              "label": "Ledakan terlalu kecil",
+              "description": ""
+            },
+            {
+              "label": "Jendela terlalu panjang",
+              "description": ""
+            },
+            {
+              "label": "Kejadian hilang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Batas jendela.",
+          "explanation": "Jendela itu berisi empat puluh lima dan lima puluh enam kejadian."
+        },
+        {
+          "q": "Apa yang dibayar saat toleransi keterlambatan dinaikkan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Hasil jendela terlambat sebesar toleransi itu",
+              "description": ""
+            },
+            {
+              "label": "Akurasi turun",
+              "description": ""
+            },
+            {
+              "label": "Kejadian bertambah",
+              "description": ""
+            },
+            {
+              "label": "Memori berkurang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Menunggu.",
+          "explanation": "Menunggu mengurangi kejadian yang dibuang tetapi menunda hasil."
+        },
+        {
+          "q": "Mengapa ukuran batch tidak perlu terus dinaikkan setelah throughput melewati laju datang?",
+          "code": null,
+          "options": [
+            {
+              "label": "Manfaat throughput hampir habis sedangkan latensi terus naik",
+              "description": ""
+            },
+            {
+              "label": "Hasil menjadi salah",
+              "description": ""
+            },
+            {
+              "label": "Memori habis",
+              "description": ""
+            },
+            {
+              "label": "Overhead hilang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Latensi.",
+          "explanation": "Dari seribu ke sepuluh ribu throughput hampir tidak naik sedangkan latensi mendekati dua belas detik."
+        },
+        {
+          "q": "Waktu mana yang sebaiknya dipakai untuk agregasi yang benar?",
+          "code": null,
+          "options": [
+            {
+              "label": "Waktu kejadian",
+              "description": ""
+            },
+            {
+              "label": "Waktu proses",
+              "description": ""
+            },
+            {
+              "label": "Waktu tulis berkas",
+              "description": ""
+            },
+            {
+              "label": "Waktu server",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Kapan terjadi.",
+          "explanation": "Waktu kejadian mencerminkan kapan sesuatu benar benar terjadi."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Memilih interval batch tanpa mengukur seberapa cepat fitur berubah. Lebih baik: Ukur selisih nilai fitur terhadap kenyataan pada beberapa interval.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Memilih interval batch tanpa mengukur seberapa cepat fitur berubah.",
+          "fix": "Ukur selisih nilai fitur terhadap kenyataan pada beberapa interval."
+        },
+        {
+          "mistake": "Memakai jendela tumbling untuk mendeteksi lonjakan.",
+          "fix": "Pakai jendela geser agar ledakan di batas jendela tidak lolos."
+        },
+        {
+          "mistake": "Menebak toleransi keterlambatan.",
+          "fix": "Pilih toleransi dari ekor distribusi jeda yang diukur dan jalankan jalur koreksi untuk kejadian yang tetap terlambat."
+        }
+      ],
+      "summary": [
+        "Ukur kesegaran fitur pada beberapa interval dan hubungkan dengan seberapa cepat fitur berubah.",
+        "Jendela geser menangkap lonjakan yang bisa lolos dari jendela tumbling.",
+        "Toleransi keterlambatan dipilih dari ekor distribusi jeda dan menunda hasil sebesar toleransi.",
+        "Ukuran batch menukar throughput dengan latensi, dan manfaatnya habis setelah melewati laju datang."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Batch lawan stream: kesegaran, jendela, dan waktu kejadian"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat kejadian transaksi untuk dua ratus pengguna selama tiga hari, lalu membandingkan nilai fitur yang dibaca dari snapshot batch pada berbagai interval dengan nilai yang benar pada saat tanya. Interval kecil mewakili stream dengan jeda tiga detik."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(1)\nn_user = 200\nmenit = 3 * 1440\nlaju = r.uniform(0.01, 0.1, n_user)\nkejadian = [np.sort(r.uniform(0, menit, int(r.poisson(l * menit)))) for l in laju]\ndef hitung(u, s):\n    e = kejadian[u]\n    return int(np.searchsorted(e, s, side=\"right\") - np.searchsorted(e, s - 60, side=\"right\"))\nwaktu = r.uniform(2880, 4320, 25)\nprint(\"fitur: jumlah transaksi dalam enam puluh menit terakhir, dua ratus pengguna, dua puluh lima waktu tanya\")\nprint(\"interval menit | usia rata rata menit | bagian nilai salah | galat absolut rata rata\")\nfor interval in [1440, 360, 60, 15, 1, 0.05]:\n    usia = []\n    salah = 0\n    galat = 0\n    total = 0\n    for u in range(n_user):\n        for t in waktu:\n            s = t - 0.05 if interval < 1 else math.floor(t / interval) * interval\n            usia.append(t - s)\n            a = hitung(u, t)\n            b = hitung(u, s)\n            salah += int(a != b)\n            galat += abs(a - b)\n            total += 1\n    print(interval, round(float(np.mean(usia)), 2), round(salah / total, 3), round(galat / total, 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat kejadian latar selama seratus dua puluh menit lalu menambahkan ledakan delapan puluh kejadian antara menit lima puluh enam dan enam puluh empat. Kode menghitung jumlah per jendela tumbling sepuluh menit dan per jendela geser sepuluh menit, lalu memeriksa apakah ambang enam puluh terlewati."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(2)\nlatar = np.sort(r.uniform(0, 120, r.poisson(120)))\nledakan = np.sort(r.uniform(56, 64, 80))\ne = np.sort(np.concatenate([latar, ledakan]))\ntumbling = {}\nfor t in e:\n    k = int(t // 10) * 10\n    tumbling[k] = tumbling.get(k, 0) + 1\nprint(\"jendela tumbling sepuluh menit\")\nfor k in sorted(tumbling):\n    print(k, tumbling[k])\ngeser = []\nfor t in np.arange(10, 120.1, 1.0):\n    n = int(np.searchsorted(e, t, side=\"right\") - np.searchsorted(e, t - 10, side=\"right\"))\n    geser.append((float(t), n))\nmt = max(tumbling.values())\nms, ts = max((n, t) for t, n in geser)\nprint(\"nilai tertinggi tumbling\", mt)\nprint(\"nilai tertinggi geser\", ms, \"pada menit\", ts)\nprint(\"ambang enam puluh: alarm tumbling\", mt >= 60, \"alarm geser\", ms >= 60)\nprint(\"total kejadian\", len(e), \"ledakan\", len(ledakan))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat seratus ribu kejadian dengan jeda proses berdistribusi lognormal dan median dua detik. Untuk beberapa nilai toleransi, kode menghitung bagian kejadian yang terlambat melewati toleransi dan dibuang dari jendela."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(3)\nn = 100000\njeda = r.lognormal(math.log(2.0), 1.2, n)\nprint(\"seratus ribu kejadian, jeda proses lognormal dengan median dua detik\")\nprint(\"median jeda\", round(float(np.median(jeda)), 2), \"persentil sembilan puluh lima\", round(float(np.percentile(jeda, 95)), 2), \"persentil sembilan puluh sembilan\", round(float(np.percentile(jeda, 99)), 2))\nprint(\"toleransi detik | bagian dibuang sebagai terlambat | hasil jendela terlambat menunggu detik\")\nfor w in [0, 1, 5, 30, 120, 600]:\n    dibuang = float(np.mean(jeda > w))\n    print(w, round(dibuang, 4), w)"
+          },
+          {
+            "type": "text",
+            "source": "Kode memakai model biaya: sepuluh milidetik overhead per panggilan, nol koma dua milidetik per butir, dan kedatangan lima ratus butir per detik. Untuk beberapa ukuran batch kode menghitung throughput, waktu tunggu rata rata, dan latensi rata rata, lalu memastikan hasil per batch sama dengan hasil total."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\nlaju = 500.0\noverhead = 10.0\nper_item = 0.2\nprint(\"model biaya: overhead sepuluh milidetik per panggilan, nol koma dua milidetik per butir, kedatangan lima ratus per detik\")\nprint(\"ukuran batch | throughput butir per detik | tunggu rata rata ms | latensi rata rata ms\")\ndata = list(range(1, 1001))\nsatu = sum(data)\nfor ukuran in [1, 10, 100, 1000, 10000]:\n    proses = overhead + per_item * ukuran\n    throughput = ukuran / proses * 1000\n    tunggu = (ukuran - 1) / 2 / laju * 1000\n    print(ukuran, round(throughput, 1), round(tunggu, 1), round(tunggu + proses, 1))\ntotal = 0\nfor i in range(0, len(data), 100):\n    total += sum(data[i:i + 100])\nprint(\"hasil per batch sama dengan hasil total\", total == satu)"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H2-04-2",
+      "title": "Konsistensi: skew pelatihan dan layanan, semantik pengiriman, dan keadaan inkremental",
+      "estimated_minutes": 35,
+      "read_minutes": 8,
+      "objectives": [
+        "Mengukur akibat definisi fitur batch yang berbeda dari fitur online",
+        "Membandingkan semantik pengiriman paling banyak sekali dan paling sedikit sekali",
+        "Menghitung statistik secara inkremental dengan keadaan konstan",
+        "Menunjukkan kebocoran akibat penggabungan yang tidak tepat waktu"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Dua jalur untuk satu fitur",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Dua jalur untuk satu fitur\n\nFitur yang sama sering dihitung di dua tempat: pipeline batch untuk membuat data latih, dan pipeline online untuk melayani prediksi. Bila kedua jalur memakai definisi yang sedikit berbeda, model belajar dari satu dunia dan bekerja di dunia lain. Gejala ini disebut skew antara pelatihan dan layanan."
+            },
+            {
+              "type": "code_example",
+              "filename": "skew_fitur.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import log_loss\nr = np.random.default_rng(4)\nn_user = 300\nhari = 7\nev = []\nfor u in range(n_user):\n    k = int(r.poisson(3 * hari))\n    t = np.sort(r.uniform(0, hari * 24, k))\n    a = r.exponential(50, k)\n    ev.append((t, a))\ndef fitur(u, s):\n    t, a = ev[u]\n    m = (t <= s) & (t > s - 24)\n    online = float(a[m].sum())\n    h = math.floor(s / 24) * 24\n    m2 = (t <= s) & (t > h)\n    batch = float(a[m2].sum())\n    return online, batch\nX = []\nfor u in range(n_user):\n    for s in r.uniform(24, hari * 24, 12):\n        X.append(fitur(u, float(s)))\nX = np.array(X)\np = 1 / (1 + np.exp(-(X[:, 0] - 150) / 40))\ny = (r.random(len(X)) < p).astype(int)\ntr = np.arange(len(X)) % 2 == 0\nte = ~tr\nprint(\"contoh latih\", int(tr.sum()), \"uji\", int(te.sum()), \"laju positif nyata\", round(float(y[te].mean()), 3))\nsama = np.abs(X[:, 0] - X[:, 1]) <= 0.1 * np.maximum(X[:, 0], 1)\nprint(\"bagian baris dengan fitur batch dan online berbeda lebih dari sepuluh persen\", round(float(1 - sama.mean()), 3))\nm_batch = LogisticRegression().fit(X[tr][:, [1]] / 100, y[tr])\nm_on = LogisticRegression().fit(X[tr][:, [0]] / 100, y[tr])\npb = m_batch.predict_proba(X[te][:, [0]] / 100)[:, 1]\npo = m_on.predict_proba(X[te][:, [0]] / 100)[:, 1]\nprint(\"model latih dengan fitur batch, dilayani dengan fitur online: rata rata prediksi\", round(float(pb.mean()), 3), \"log loss\", round(float(log_loss(y[te], pb)), 3))\nprint(\"model latih dan dilayani dengan fitur online: rata rata prediksi\", round(float(po.mean()), 3), \"log loss\", round(float(log_loss(y[te], po)), 3))\nprint(\"bagian diprediksi positif pada ambang setengah: batch\", round(float((pb >= 0.5).mean()), 3), \"online\", round(float((po >= 0.5).mean()), 3), \"nyata\", round(float(y[te].mean()), 3))",
+              "expected_output_note": "contoh latih 1800 uji 1800 laju positif nyata 0.434\nbagian baris dengan fitur batch dan online berbeda lebih dari sepuluh persen 0.634\nmodel latih dengan fitur batch, dilayani dengan fitur online: rata rata prediksi 0.592 log loss 0.497\nmodel latih dan dilayani dengan fitur online: rata rata prediksi 0.427 log loss 0.387\nbagian diprediksi positif pada ambang setengah: batch 0.597 online 0.4 nyata 0.434",
+              "explanation": "Kode membuat transaksi untuk tiga ratus pengguna selama tujuh hari. Fitur online adalah jumlah nilai transaksi dalam dua puluh empat jam terakhir, sedangkan fitur batch adalah jumlah sejak tengah malam hari itu. Label nyata ditentukan oleh fitur online. Dua model regresi logistik dilatih, satu dengan fitur batch dan satu dengan fitur online, lalu keduanya dilayani dengan fitur online."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca skew\n\nSekitar enam puluh tiga persen baris memiliki fitur batch dan online yang berbeda lebih dari sepuluh persen. Model yang dilatih dengan fitur batch lalu dilayani dengan fitur online memprediksi probabilitas positif rata rata sekitar nol koma lima sembilan, padahal laju nyata sekitar nol koma empat tiga. Model yang konsisten memprediksi sekitar nol koma empat tiga."
+            },
+            {
+              "type": "text",
+              "markdown": "## Akibatnya pada keputusan\n\nLog loss model dengan skew sekitar nol koma lima, sedangkan model konsisten sekitar nol koma empat. Pada ambang setengah, model dengan skew menandai sekitar enam puluh persen baris sebagai positif, padahal yang nyata hanya sekitar empat puluh tiga persen. Perhatikan bahwa urutan skor dapat tetap baik, tetapi probabilitasnya meleset, dan keputusan berbasis ambang ikut meleset."
+            },
+            {
+              "type": "text",
+              "markdown": "## Cara mencegah skew\n\nCara paling kuat adalah memakai satu definisi dan satu kode untuk kedua jalur, atau menurunkan data latih dari log fitur yang benar benar dilayani. Cara lain adalah membandingkan distribusi fitur latih dan layanan secara rutin, seperti pada pembahasan pemantauan nanti, sehingga perbedaan definisi terlihat sebelum merugikan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Semantik pengiriman\n\nPada sistem terdistribusi, kejadian bisa hilang atau terkirim ulang. Semantik paling banyak sekali tidak mengulang, sehingga kejadian bisa hilang. Semantik paling sedikit sekali mengulang sampai ada konfirmasi, sehingga kejadian bisa ganda. Semantik tepat sekali, bila ada, biasanya dibangun dari paling sedikit sekali ditambah penghapusan duplikat."
+            },
+            {
+              "type": "code_example",
+              "filename": "semantik_pengiriman.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(5)\nn = 20000\nnilai = r.integers(10, 100, n)\nbenar = int(nilai.sum())\ndef kirim(mode):\n    diterima = []\n    for i in range(n):\n        while True:\n            hilang = r.random() < 0.05\n            ack_hilang = r.random() < 0.10\n            if not hilang:\n                diterima.append(i)\n            if mode == \"paling_banyak_sekali\":\n                break\n            if not hilang and not ack_hilang:\n                break\n    return diterima\nprint(\"dua puluh ribu kejadian, hilang di jalan lima persen, ack hilang sepuluh persen, jumlah benar\", benar)\nfor mode in [\"paling_banyak_sekali\", \"paling_sedikit_sekali\"]:\n    d = kirim(mode)\n    unik = sorted(set(d))\n    jml = int(sum(nilai[i] for i in d))\n    jml_u = int(sum(nilai[i] for i in unik))\n    print(mode, \"diterima\", len(d), \"unik\", len(unik), \"ganda\", len(d) - len(unik), \"jumlah mentah\", jml, \"jumlah setelah dedup\", jml_u)",
+              "expected_output_note": "dua puluh ribu kejadian, hilang di jalan lima persen, ack hilang sepuluh persen, jumlah benar 1088204\npaling_banyak_sekali diterima 18963 unik 18963 ganda 0 jumlah mentah 1031967 jumlah setelah dedup 1031967\npaling_sedikit_sekali diterima 22161 unik 20000 ganda 2161 jumlah mentah 1207499 jumlah setelah dedup 1088204",
+              "explanation": "Kode mengirim dua puluh ribu kejadian. Di setiap percobaan, lima persen pesan hilang di jalan dan sepuluh persen konfirmasi hilang. Kode membandingkan semantik tanpa pengulangan dengan semantik pengulangan sampai berhasil, lalu menghitung jumlah dengan dan tanpa penghapusan duplikat."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa akibat utama skew pada model dengan fitur batch yang dilayani fitur online?",
+            "options": [
+              "Probabilitas prediksi meleset dan keputusan berbasis ambang ikut meleset",
+              "Model tidak bisa dijalankan"
+            ],
+            "answer_index": 0,
+            "explanation": "Rata rata prediksi sekitar nol koma lima sembilan padahal laju nyata sekitar nol koma empat tiga.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca pengiriman",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca pengiriman\n\nJumlah yang benar adalah satu juta delapan puluh delapan ribu dua ratus empat. Tanpa pengulangan hanya delapan belas ribu sembilan ratus enam puluh tiga kejadian tiba, sehingga jumlahnya sekitar lima persen terlalu kecil. Dengan pengulangan, dua puluh dua ribu seratus enam puluh satu kejadian tiba, termasuk dua ribu seratus enam puluh satu ganda, sehingga jumlah mentah sekitar sebelas persen terlalu besar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Idempotensi\n\nSetelah penghapusan duplikat berdasarkan id kejadian, jumlahnya kembali tepat satu juta delapan puluh delapan ribu dua ratus empat. Inti caranya adalah membuat pemrosesan idempoten: memproses kejadian yang sama dua kali memberi hasil yang sama seperti satu kali. Tanpa id kejadian yang stabil, hal ini tidak mungkin, jadi id harus dibuat di sumber."
+            },
+            {
+              "type": "text",
+              "markdown": "## Keadaan inkremental\n\nStream tidak bisa menyimpan semua kejadian, sehingga banyak statistik dihitung secara inkremental dengan keadaan kecil. Rata rata dan varians dapat diperbarui satu nilai demi satu nilai dengan tiga angka saja. Statistik lain, seperti median dan persentil tinggi, tidak punya pembaruan eksak sekecil itu dan perlu pendekatan."
+            },
+            {
+              "type": "code_example",
+              "filename": "statistik_inkremental.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(6)\nx = r.normal(100, 15, 200000)\nn = 0\nrata = 0.0\nm2 = 0.0\nfor v in x:\n    n += 1\n    d = v - rata\n    rata += d / n\n    m2 += d * (v - rata)\nvar = m2 / (n - 1)\nprint(\"dua ratus ribu nilai\")\nprint(\"rata rata inkremental\", round(rata, 6), \"numpy\", round(float(x.mean()), 6), \"selisih\", float(abs(rata - x.mean())) < 1e-9)\nprint(\"varians inkremental\", round(var, 4), \"numpy\", round(float(x.var(ddof=1)), 4), \"selisih\", float(abs(var - x.var(ddof=1))) < 1e-6)\nprint(\"angka yang disimpan: inkremental 3, penyimpanan penuh\", len(x))\nk = 1000\nres = list(x[:k])\nfor i in range(k, len(x)):\n    j = int(r.integers(0, i + 1))\n    if j < k:\n        res[j] = x[i]\nprint(\"median penuh\", round(float(np.median(x)), 3), \"median dari sampel seribu\", round(float(np.median(res)), 3), \"selisih\", round(abs(float(np.median(x)) - float(np.median(res))), 3))\nprint(\"persentil sembilan puluh sembilan penuh\", round(float(np.percentile(x, 99)), 3), \"dari sampel\", round(float(np.percentile(res, 99)), 3))",
+              "expected_output_note": "dua ratus ribu nilai\nrata rata inkremental 99.979505 numpy 99.979505 selisih True\nvarians inkremental 225.1723 numpy 225.1723 selisih True\nangka yang disimpan: inkremental 3, penyimpanan penuh 200000\nmedian penuh 99.972 median dari sampel seribu 100.199 selisih 0.227\npersentil sembilan puluh sembilan penuh 135.083 dari sampel 138.231",
+              "explanation": "Kode menghitung rata rata dan varians dari dua ratus ribu nilai dengan pembaruan inkremental, membandingkannya dengan numpy, lalu memakai sampel reservoir seribu nilai untuk menaksir median dan persentil sembilan puluh sembilan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca ketepatan\n\nRata rata dan varians inkremental sama dengan hasil numpy dalam ketelitian yang diperiksa, dengan keadaan hanya tiga angka dibanding dua ratus ribu nilai bila disimpan penuh. Median dari sampel seribu nilai bergeser sekitar nol koma dua dua tujuh dari median penuh, sedangkan persentil sembilan puluh sembilan menaksir sekitar seratus tiga puluh delapan dibanding seratus tiga puluh lima."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pelajaran dari reservoir\n\nSampel kecil cukup baik untuk median, tetapi ekor distribusi dinaksir lebih kasar karena hanya sedikit nilai ekstrem yang masuk. Bila ekor penting, misalnya untuk batas keterlambatan, gunakan sketsa kuantil khusus atau sampel lebih besar, dan laporkan ketidakpastiannya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kebocoran waktu\n\nSatu kesalahan lain berasal dari penggabungan fitur dengan label. Bila setiap pengguna digabung dengan nilai fitur terbaru, fitur itu bisa memuat kejadian yang terjadi setelah saat label ditentukan. Model tampak sangat baik di data latih dan gagal saat dipakai."
+            },
+            {
+              "type": "code_example",
+              "filename": "kebocoran_waktu.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nr = np.random.default_rng(7)\nn = 4000\nchurn = r.random(n) < 0.3\nt0 = 60\nsebelum = np.where(churn, 0.02, 0.01) * t0\nsesudah = np.where(churn, 0.15, 0.01) * 60\npit = r.poisson(sebelum)\nnaif = pit + r.poisson(sesudah)\ntr = np.arange(n) % 2 == 0\nte = ~tr\ndef auc(f):\n    m = LogisticRegression().fit(f[tr].reshape(-1, 1), churn[tr])\n    return float(roc_auc_score(churn[te], m.predict_proba(f[te].reshape(-1, 1))[:, 1]))\nprint(\"empat ribu pengguna, laju churn\", round(float(churn.mean()), 3))\nprint(\"rata rata keluhan sebelum label: churn\", round(float(pit[churn].mean()), 2), \"tetap\", round(float(pit[~churn].mean()), 2))\nprint(\"rata rata keluhan setelah penggabungan terbaru: churn\", round(float(naif[churn].mean()), 2), \"tetap\", round(float(naif[~churn].mean()), 2))\nprint(\"AUC uji dengan gabungan tepat waktu\", round(auc(pit.astype(float)), 3))\nprint(\"AUC uji dengan gabungan terbaru yang bocor\", round(auc(naif.astype(float)), 3))",
+              "expected_output_note": "empat ribu pengguna, laju churn 0.301\nrata rata keluhan sebelum label: churn 1.19 tetap 0.62\nrata rata keluhan setelah penggabungan terbaru: churn 10.26 tetap 1.23\nAUC uji dengan gabungan tepat waktu 0.647\nAUC uji dengan gabungan terbaru yang bocor 0.997",
+              "explanation": "Kode membuat empat ribu pengguna dengan label churn pada hari keenam puluh. Keluhan sebelum hari itu hanya sedikit lebih sering pada yang akan churn, tetapi sesudahnya jauh lebih sering. Kode melatih model dengan fitur tepat waktu dan dengan fitur terbaru yang bocor, lalu membandingkan AUC uji."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa kelemahan semantik paling sedikit sekali?",
+            "options": [
+              "Kejadian bisa hilang",
+              "Kejadian bisa ganda sehingga jumlah mentah membengkak"
+            ],
+            "answer_index": 1,
+            "explanation": "Dua ribu seratus enam puluh satu kejadian ganda membuat jumlah sekitar sebelas persen terlalu besar.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca kebocoran",
+          "read_minutes": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca kebocoran\n\nLaju churn sekitar tiga puluh persen. Sebelum label, rata rata keluhan pengguna yang akan churn sekitar satu koma satu sembilan dibanding nol koma enam dua pada yang bertahan. Pada fitur terbaru, angkanya sekitar sepuluh koma dua enam dibanding satu koma dua tiga. AUC uji dengan gabungan tepat waktu sekitar nol koma enam lima, sedangkan dengan gabungan bocor sekitar nol koma sembilan sembilan tujuh."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengapa itu menipu\n\nAUC hampir sempurna terasa menggembirakan, padahal ia hanya mencerminkan informasi yang tidak akan tersedia saat prediksi dibuat. Gabungan tepat waktu, yang hanya memakai nilai fitur dengan waktu tidak melebihi waktu label, memberi gambaran jujur yang jauh lebih sederhana. Setiap gabungan fitur untuk pelatihan perlu diuji dengan pertanyaan: apakah nilai ini sudah ada pada saat itu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memeriksa skew di praktik\n\nSkew tidak selalu terlihat dari metrik model. Pemeriksaan yang murah adalah mengambil sampel kejadian, menghitung fitur dengan jalur batch dan jalur online untuk waktu yang sama, lalu membandingkan keduanya seperti pada contoh tadi. Bagian baris yang berbeda melebihi toleransi dicatat sebagai metrik, dan lonjakan pada metrik itu menjadi tanda ada perubahan definisi atau data yang terlambat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pengiriman dan urutan\n\nSelain hilang dan ganda, kejadian juga bisa tiba tidak berurutan. Pemrosesan yang bergantung pada urutan, seperti status terakhir pengguna, harus memakai waktu kejadian atau nomor urut, bukan urutan tiba. Dengan begitu pengulangan dan keterlambatan tidak membuat status lama menimpa status baru."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dengan parameter yang dipilih, probabilitas hilang dan konfirmasi hilang adalah asumsi, dan bocornya fitur dibuat sengaja besar agar jelas. Pada data nyata kebocoran bisa lebih halus dan lebih sulit ditemukan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: menulis fitur dua kali dengan definisi berbeda untuk latih dan layanan; mengandalkan pengiriman paling sedikit sekali tanpa penghapusan duplikat; menyimpan semua nilai padahal statistik inkremental cukup; dan menggabungkan fitur terbaru dengan label tanpa memeriksa waktunya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nSkew meleset pada probabilitas dan keputusan. Pengiriman paling banyak sekali kehilangan, paling sedikit sekali menggandakan, dan idempotensi memperbaikinya. Statistik inkremental hemat tetapi tidak semua eksak. Gabungan tepat waktu mencegah kebocoran."
+            }
+          ],
+          "quick_check": {
+            "question": "Statistik mana yang tidak punya pembaruan inkremental eksak dengan keadaan kecil?",
+            "options": [
+              "Median dan persentil tinggi",
+              "Rata rata"
+            ],
+            "answer_index": 0,
+            "explanation": "Rata rata dan varians dapat diperbarui dengan tiga angka, median perlu pendekatan.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H2-04-2-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `tingkat_beda(a, b, toleransi)` yang mengembalikan bagian posisi tempat selisih mutlak `a` dan `b` lebih besar dari `toleransi`, dibulatkan tiga desimal, dan `None` bila `a` kosong.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def tingkat_beda(a, b, toleransi):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "tingkat_beda([1, 2, 3], [1, 2, 4], 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tingkat_beda([1, 2, 3], [1, 2, 4], 0) == 0.333"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "tingkat_beda([], [], 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tingkat_beda([], [], 0) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "tingkat_beda([1.0], [1.05], 0.1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tingkat_beda([1.0], [1.05], 0.1) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "tingkat_beda([1], [2], 0.5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tingkat_beda([1], [2], 0.5) == 1.0"
+              }
+            ]
+          },
+          "hint": "Pasangkan elemen dengan zip lalu hitung selisih yang melewati toleransi.",
+          "solution": "def tingkat_beda(a, b, toleransi):\n    if not a:\n        return None\n    beda = sum(1 for x, y in zip(a, b) if abs(x - y) > toleransi)\n    return round(beda / len(a), 3)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-04-2-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `jumlah_dedup(kejadian)` untuk daftar pasangan `(id, nilai)`.",
+          "note": "Jumlahkan nilai satu kali per id, memakai kemunculan pertama.",
+          "filename": "solution.py",
+          "starter_code": "def jumlah_dedup(kejadian):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "jumlah_dedup([(1, 5), (1, 5), (2, 3)])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert jumlah_dedup([(1, 5), (1, 5), (2, 3)]) == 8"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "jumlah_dedup([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert jumlah_dedup([]) == 0"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "jumlah_dedup([(1, 5), (1, 7)])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert jumlah_dedup([(1, 5), (1, 7)]) == 5"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "jumlah_dedup([(1, 1)] * 4)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert jumlah_dedup([(1, 1)] * 4) == 1"
+              }
+            ]
+          },
+          "hint": "Simpan nilai pertama tiap id dalam kamus.",
+          "solution": "def jumlah_dedup(kejadian):\n    lihat = {}\n    for i, v in kejadian:\n        if i not in lihat:\n            lihat[i] = v\n    return sum(lihat.values())",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-04-2-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `rata_inkremental(nilai)` yang mengembalikan daftar rata rata berjalan memakai pembaruan inkremental, yaitu rata rata baru sama dengan rata rata lama ditambah selisih nilai dengan rata rata lama dibagi jumlah nilai sejauh ini.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def rata_inkremental(nilai):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "rata_inkremental([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_inkremental([]) == []"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "rata_inkremental([2, 4, 6])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_inkremental([2, 4, 6]) == [2.0, 3.0, 4.0]"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "rata_inkremental([5])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_inkremental([5]) == [5.0]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "rata_inkremental([1, 2])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert rata_inkremental([1, 2]) == [1.0, 1.5]"
+              }
+            ]
+          },
+          "hint": "Pakai enumerate dengan awal satu.",
+          "solution": "def rata_inkremental(nilai):\n    hasil = []\n    rata = 0.0\n    for n, v in enumerate(nilai, 1):\n        rata += (v - rata) / n\n        hasil.append(rata)\n    return hasil",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-04-2-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `ambil_sampai(fitur, waktu_label)` untuk daftar pasangan `(waktu, nilai)` terurut.",
+          "note": "Kembalikan nilai terakhir dengan waktu tidak lebih besar dari `waktu_label`, atau `None` bila tidak ada.",
+          "filename": "solution.py",
+          "starter_code": "def ambil_sampai(fitur, waktu_label):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "ambil_sampai(f, 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "f = [(1, \"a\"), (5, \"b\")]\nassert ambil_sampai(f, 3) == \"a\""
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "ambil_sampai(f, 5)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambil_sampai(f, 5) == \"b\""
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "ambil_sampai(f, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambil_sampai(f, 0) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "ambil_sampai([], 4)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambil_sampai([], 4) is None"
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "ambil_sampai(f, 9)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert ambil_sampai(f, 9) == \"b\""
+              }
+            ]
+          },
+          "hint": "Telusuri dan simpan nilai terakhir yang memenuhi syarat waktu.",
+          "solution": "def ambil_sampai(fitur, waktu_label):\n    hasil = None\n    for t, v in fitur:\n        if t <= waktu_label:\n            hasil = v\n    return hasil",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa akibat utama skew pada model dengan fitur batch yang dilayani fitur online?",
+          "code": null,
+          "options": [
+            {
+              "label": "Probabilitas prediksi meleset dan keputusan berbasis ambang ikut meleset",
+              "description": ""
+            },
+            {
+              "label": "Model tidak bisa dijalankan",
+              "description": ""
+            },
+            {
+              "label": "Data hilang",
+              "description": ""
+            },
+            {
+              "label": "Fitur bertambah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Probabilitas.",
+          "explanation": "Rata rata prediksi sekitar nol koma lima sembilan padahal laju nyata sekitar nol koma empat tiga."
+        },
+        {
+          "q": "Apa kelemahan semantik paling sedikit sekali?",
+          "code": null,
+          "options": [
+            {
+              "label": "Kejadian bisa ganda sehingga jumlah mentah membengkak",
+              "description": ""
+            },
+            {
+              "label": "Kejadian bisa hilang",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada konfirmasi",
+              "description": ""
+            },
+            {
+              "label": "Terlalu lambat",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Ganda.",
+          "explanation": "Dua ribu seratus enam puluh satu kejadian ganda membuat jumlah sekitar sebelas persen terlalu besar."
+        },
+        {
+          "q": "Statistik mana yang tidak punya pembaruan inkremental eksak dengan keadaan kecil?",
+          "code": null,
+          "options": [
+            {
+              "label": "Median dan persentil tinggi",
+              "description": ""
+            },
+            {
+              "label": "Rata rata",
+              "description": ""
+            },
+            {
+              "label": "Jumlah",
+              "description": ""
+            },
+            {
+              "label": "Varians",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Ekor.",
+          "explanation": "Rata rata dan varians dapat diperbarui dengan tiga angka, median perlu pendekatan."
+        },
+        {
+          "q": "Mengapa AUC hampir sempurna pada gabungan terbaru menipu?",
+          "code": null,
+          "options": [
+            {
+              "label": "Fitur memuat kejadian setelah waktu label yang tidak ada saat prediksi",
+              "description": ""
+            },
+            {
+              "label": "Model terlalu besar",
+              "description": ""
+            },
+            {
+              "label": "Data uji kecil",
+              "description": ""
+            },
+            {
+              "label": "AUC salah hitung",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Setelah label.",
+          "explanation": "Gabungan tepat waktu hanya memberi sekitar nol koma enam lima."
+        },
+        {
+          "q": "Apa inti idempotensi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Memproses kejadian yang sama dua kali memberi hasil yang sama seperti sekali",
+              "description": ""
+            },
+            {
+              "label": "Memproses lebih cepat",
+              "description": ""
+            },
+            {
+              "label": "Menghapus kejadian lama",
+              "description": ""
+            },
+            {
+              "label": "Menyimpan semua kejadian",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Dua kali sama dengan sekali.",
+          "explanation": "Penghapusan duplikat mengembalikan jumlah yang tepat."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menulis fitur dua kali dengan definisi berbeda untuk latih dan layanan. Lebih baik: Pakai satu definisi dan satu kode, atau turunkan data latih dari log fitur yang dilayani.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menulis fitur dua kali dengan definisi berbeda untuk latih dan layanan.",
+          "fix": "Pakai satu definisi dan satu kode, atau turunkan data latih dari log fitur yang dilayani."
+        },
+        {
+          "mistake": "Memakai pengiriman paling sedikit sekali tanpa penghapusan duplikat.",
+          "fix": "Beri id stabil di sumber dan buat pemrosesan idempoten."
+        },
+        {
+          "mistake": "Menggabungkan fitur terbaru dengan label tanpa memeriksa waktunya.",
+          "fix": "Pakai gabungan tepat waktu yang hanya memakai nilai dengan waktu tidak melebihi waktu label."
+        }
+      ],
+      "summary": [
+        "Skew antara latih dan layanan meleset pada probabilitas, jadi pakai satu definisi fitur.",
+        "Paling banyak sekali kehilangan, paling sedikit sekali menggandakan, dan idempotensi memperbaikinya.",
+        "Rata rata dan varians dapat dihitung dengan keadaan konstan, ekor distribusi hanya dengan pendekatan.",
+        "Gabungan tepat waktu mencegah kebocoran yang membuat AUC tampak sempurna."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Konsistensi: skew pelatihan dan layanan, semantik pengiriman, dan keadaan inkremental"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat transaksi untuk tiga ratus pengguna selama tujuh hari. Fitur online adalah jumlah nilai transaksi dalam dua puluh empat jam terakhir, sedangkan fitur batch adalah jumlah sejak tengah malam hari itu. Label nyata ditentukan oleh fitur online. Dua model regresi logistik dilatih, satu dengan fitur batch dan satu dengan fitur online, lalu keduanya dilayani dengan fitur online."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import log_loss\nr = np.random.default_rng(4)\nn_user = 300\nhari = 7\nev = []\nfor u in range(n_user):\n    k = int(r.poisson(3 * hari))\n    t = np.sort(r.uniform(0, hari * 24, k))\n    a = r.exponential(50, k)\n    ev.append((t, a))\ndef fitur(u, s):\n    t, a = ev[u]\n    m = (t <= s) & (t > s - 24)\n    online = float(a[m].sum())\n    h = math.floor(s / 24) * 24\n    m2 = (t <= s) & (t > h)\n    batch = float(a[m2].sum())\n    return online, batch\nX = []\nfor u in range(n_user):\n    for s in r.uniform(24, hari * 24, 12):\n        X.append(fitur(u, float(s)))\nX = np.array(X)\np = 1 / (1 + np.exp(-(X[:, 0] - 150) / 40))\ny = (r.random(len(X)) < p).astype(int)\ntr = np.arange(len(X)) % 2 == 0\nte = ~tr\nprint(\"contoh latih\", int(tr.sum()), \"uji\", int(te.sum()), \"laju positif nyata\", round(float(y[te].mean()), 3))\nsama = np.abs(X[:, 0] - X[:, 1]) <= 0.1 * np.maximum(X[:, 0], 1)\nprint(\"bagian baris dengan fitur batch dan online berbeda lebih dari sepuluh persen\", round(float(1 - sama.mean()), 3))\nm_batch = LogisticRegression().fit(X[tr][:, [1]] / 100, y[tr])\nm_on = LogisticRegression().fit(X[tr][:, [0]] / 100, y[tr])\npb = m_batch.predict_proba(X[te][:, [0]] / 100)[:, 1]\npo = m_on.predict_proba(X[te][:, [0]] / 100)[:, 1]\nprint(\"model latih dengan fitur batch, dilayani dengan fitur online: rata rata prediksi\", round(float(pb.mean()), 3), \"log loss\", round(float(log_loss(y[te], pb)), 3))\nprint(\"model latih dan dilayani dengan fitur online: rata rata prediksi\", round(float(po.mean()), 3), \"log loss\", round(float(log_loss(y[te], po)), 3))\nprint(\"bagian diprediksi positif pada ambang setengah: batch\", round(float((pb >= 0.5).mean()), 3), \"online\", round(float((po >= 0.5).mean()), 3), \"nyata\", round(float(y[te].mean()), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode mengirim dua puluh ribu kejadian. Di setiap percobaan, lima persen pesan hilang di jalan dan sepuluh persen konfirmasi hilang. Kode membandingkan semantik tanpa pengulangan dengan semantik pengulangan sampai berhasil, lalu menghitung jumlah dengan dan tanpa penghapusan duplikat."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(5)\nn = 20000\nnilai = r.integers(10, 100, n)\nbenar = int(nilai.sum())\ndef kirim(mode):\n    diterima = []\n    for i in range(n):\n        while True:\n            hilang = r.random() < 0.05\n            ack_hilang = r.random() < 0.10\n            if not hilang:\n                diterima.append(i)\n            if mode == \"paling_banyak_sekali\":\n                break\n            if not hilang and not ack_hilang:\n                break\n    return diterima\nprint(\"dua puluh ribu kejadian, hilang di jalan lima persen, ack hilang sepuluh persen, jumlah benar\", benar)\nfor mode in [\"paling_banyak_sekali\", \"paling_sedikit_sekali\"]:\n    d = kirim(mode)\n    unik = sorted(set(d))\n    jml = int(sum(nilai[i] for i in d))\n    jml_u = int(sum(nilai[i] for i in unik))\n    print(mode, \"diterima\", len(d), \"unik\", len(unik), \"ganda\", len(d) - len(unik), \"jumlah mentah\", jml, \"jumlah setelah dedup\", jml_u)"
+          },
+          {
+            "type": "text",
+            "source": "Kode menghitung rata rata dan varians dari dua ratus ribu nilai dengan pembaruan inkremental, membandingkannya dengan numpy, lalu memakai sampel reservoir seribu nilai untuk menaksir median dan persentil sembilan puluh sembilan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(6)\nx = r.normal(100, 15, 200000)\nn = 0\nrata = 0.0\nm2 = 0.0\nfor v in x:\n    n += 1\n    d = v - rata\n    rata += d / n\n    m2 += d * (v - rata)\nvar = m2 / (n - 1)\nprint(\"dua ratus ribu nilai\")\nprint(\"rata rata inkremental\", round(rata, 6), \"numpy\", round(float(x.mean()), 6), \"selisih\", float(abs(rata - x.mean())) < 1e-9)\nprint(\"varians inkremental\", round(var, 4), \"numpy\", round(float(x.var(ddof=1)), 4), \"selisih\", float(abs(var - x.var(ddof=1))) < 1e-6)\nprint(\"angka yang disimpan: inkremental 3, penyimpanan penuh\", len(x))\nk = 1000\nres = list(x[:k])\nfor i in range(k, len(x)):\n    j = int(r.integers(0, i + 1))\n    if j < k:\n        res[j] = x[i]\nprint(\"median penuh\", round(float(np.median(x)), 3), \"median dari sampel seribu\", round(float(np.median(res)), 3), \"selisih\", round(abs(float(np.median(x)) - float(np.median(res))), 3))\nprint(\"persentil sembilan puluh sembilan penuh\", round(float(np.percentile(x, 99)), 3), \"dari sampel\", round(float(np.percentile(res, 99)), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat empat ribu pengguna dengan label churn pada hari keenam puluh. Keluhan sebelum hari itu hanya sedikit lebih sering pada yang akan churn, tetapi sesudahnya jauh lebih sering. Kode melatih model dengan fitur tepat waktu dan dengan fitur terbaru yang bocor, lalu membandingkan AUC uji."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nr = np.random.default_rng(7)\nn = 4000\nchurn = r.random(n) < 0.3\nt0 = 60\nsebelum = np.where(churn, 0.02, 0.01) * t0\nsesudah = np.where(churn, 0.15, 0.01) * 60\npit = r.poisson(sebelum)\nnaif = pit + r.poisson(sesudah)\ntr = np.arange(n) % 2 == 0\nte = ~tr\ndef auc(f):\n    m = LogisticRegression().fit(f[tr].reshape(-1, 1), churn[tr])\n    return float(roc_auc_score(churn[te], m.predict_proba(f[te].reshape(-1, 1))[:, 1]))\nprint(\"empat ribu pengguna, laju churn\", round(float(churn.mean()), 3))\nprint(\"rata rata keluhan sebelum label: churn\", round(float(pit[churn].mean()), 2), \"tetap\", round(float(pit[~churn].mean()), 2))\nprint(\"rata rata keluhan setelah penggabungan terbaru: churn\", round(float(naif[churn].mean()), 2), \"tetap\", round(float(naif[~churn].mean()), 2))\nprint(\"AUC uji dengan gabungan tepat waktu\", round(auc(pit.astype(float)), 3))\nprint(\"AUC uji dengan gabungan terbaru yang bocor\", round(auc(naif.astype(float)), 3))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H2-04-3",
+      "title": "Sketsa, antrean, memilih pemrosesan, dan memantau kesegaran",
+      "estimated_minutes": 35,
+      "read_minutes": 8,
+      "objectives": [
+        "Menaksir jumlah unik dengan sketsa dan mengukur galatnya",
+        "Menunjukkan akibat utilisasi mendekati satu pada antrean",
+        "Memilih jenis pemrosesan dari latensi dan kebutuhan riwayat",
+        "Memantau kesegaran dengan persentil dan pelanggaran batas"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Pendekatan untuk stream",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Pendekatan untuk stream\n\nBanyak pertanyaan stream, seperti jumlah pengguna unik hari ini, mahal bila dijawab eksak karena harus menyimpan semua id. Sketsa adalah struktur kecil yang memberi taksiran dengan galat yang dapat dikendalikan. Pelajaran ini mengukur galat itu pada satu sketsa sederhana."
+            },
+            {
+              "type": "code_example",
+              "filename": "sketsa_unik.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(8)\nn_unik = 50000\nids = [int(i) for i in range(n_unik)]\ndef nilai_hash(i, garam):\n    h = hashlib.md5((str(garam) + \":\" + str(i)).encode()).hexdigest()\n    return int(h[:15], 16) / float(16 ** 15)\nhasil = {64: [], 256: [], 1024: [], 4096: []}\nfor garam in range(10):\n    hs = sorted(nilai_hash(i, garam) for i in ids)\n    for k in hasil:\n        est = (k - 1) / hs[k - 1]\n        hasil[k].append(abs(est - n_unik) / n_unik)\nprint(\"jumlah unik nyata\", n_unik, \"sepuluh garam hash berbeda\")\nprint(\"k | angka disimpan | galat relatif rata rata | galat relatif terburuk\")\nfor k in hasil:\n    print(k, k, round(float(np.mean(hasil[k])), 4), round(float(np.max(hasil[k])), 4))",
+              "expected_output_note": "jumlah unik nyata 50000 sepuluh garam hash berbeda\nk | angka disimpan | galat relatif rata rata | galat relatif terburuk\n64 64 0.1258 0.4693\n256 256 0.0634 0.1184\n1024 1024 0.0231 0.0524\n4096 4096 0.0109 0.0238",
+              "explanation": "Kode menaksir jumlah unik lima puluh ribu id dengan sketsa k nilai minimum: setiap id di hash ke bilangan antara nol dan satu, k nilai terkecil disimpan, dan taksirannya adalah k dikurangi satu dibagi nilai terkecil ke k. Kode mengulang dengan sepuluh garam hash dan mencatat galat relatif."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca galat\n\nDengan hanya enam puluh empat angka tersimpan, galat relatif rata rata sekitar dua belas koma enam persen dan yang terburuk sekitar empat puluh tujuh persen. Dengan dua ratus lima puluh enam angka, rata rata sekitar enam koma tiga persen. Seribu dua puluh empat angka memberi sekitar dua koma tiga persen, dan empat ribu sembilan puluh enam angka sekitar satu persen."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pelajaran dari sketsa\n\nMemori bertambah empat kali, galat turun kira kira separuh, sesuai kebiasaan akar kuadrat. Sketsa juga tidak terpengaruh kejadian ganda, sehingga cocok untuk stream dengan pengiriman paling sedikit sekali. Harganya adalah ketidakpastian: hasilnya taksiran, dan galat terburuk bisa jauh di atas rata rata, jadi pilih k dengan memperhatikan keduanya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Antrean dan tekanan balik\n\nSetiap pipeline stream memiliki kapasitas pemrosesan. Bila kejadian datang lebih cepat dari kapasitas, antrean tumbuh tanpa batas. Bila lajunya mendekati kapasitas, antrean sudah panjang sebelum melewatinya karena kedatangan tidak merata."
+            },
+            {
+              "type": "code_example",
+              "filename": "simulasi_antrean.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\ndef simulasi(lam, mu, detik=3600, benih=9):\n    r = np.random.default_rng(benih)\n    antre = 0.0\n    maks = 0.0\n    tot = 0.0\n    tunggu = []\n    for _ in range(detik):\n        datang = int(r.poisson(lam))\n        antre += datang\n        tunggu.append(antre / mu)\n        antre = max(0.0, antre - mu)\n        maks = max(maks, antre)\n        tot += antre\n    return maks, tot / detik, antre, float(np.percentile(tunggu, 95))\nprint(\"kapasitas seratus butir per detik, simulasi satu jam\")\nprint(\"laju datang | utilisasi | antrean maksimum | antrean rata rata | antrean akhir | tunggu persentil sembilan puluh lima detik\")\nfor lam in [50, 90, 99, 110]:\n    m, a, f, w = simulasi(lam, 100)\n    print(lam, lam / 100, round(m, 1), round(a, 1), round(f, 1), round(w, 2))",
+              "expected_output_note": "kapasitas seratus butir per detik, simulasi satu jam\nlaju datang | utilisasi | antrean maksimum | antrean rata rata | antrean akhir | tunggu persentil sembilan puluh lima detik\n50 0.5 0.0 0.0 0.0 0.62\n90 0.9 34.0 1.0 0.0 1.08\n99 0.99 156.0 37.2 29.0 2.08\n110 1.1 35750.0 17994.0 35750.0 340.02",
+              "explanation": "Kode mensimulasikan satu jam dengan kapasitas seratus butir per detik dan kedatangan Poisson pada empat laju: lima puluh, sembilan puluh, sembilan puluh sembilan, dan seratus sepuluh. Kode mencatat antrean maksimum, antrean rata rata, antrean akhir, dan persentil sembilan puluh lima waktu tunggu."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca antrean\n\nPada utilisasi setengah antrean praktis tidak ada. Pada sembilan puluh persen antrean maksimum sekitar tiga puluh empat butir. Pada sembilan puluh sembilan persen antrean maksimum sekitar seratus lima puluh enam dan rata rata sekitar tiga puluh tujuh. Pada seratus sepuluh persen antrean akhir mencapai tiga puluh lima ribu tujuh ratus lima puluh butir, dan persentil sembilan puluh lima waktu tunggu sekitar tiga ratus empat puluh detik."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang terjadi pada galat sketsa saat memori dinaikkan empat kali?",
+            "options": [
+              "Galat turun kira kira separuh",
+              "Galat hilang"
+            ],
+            "answer_index": 0,
+            "explanation": "Galat rata rata turun dari sekitar enam koma tiga persen ke dua koma tiga persen lalu ke sekitar satu persen.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Akibat bagi desain",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Akibat bagi desain\n\nSistem yang jalan dengan utilisasi hampir penuh rapuh: sedikit lonjakan membuat latensi melonjak, dan saat kapasitas terlewati ia tidak pernah pulih tanpa bantuan. Karena itu kapasitas dirancang dengan ruang cadang, dan sistem perlu tekanan balik, yaitu cara memberi tahu sumber untuk melambat atau menyimpan kelebihan di penyangga yang tahan lama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memilih jenis pemrosesan\n\nPilihan antara batch, micro-batch, stream, atau gabungannya dapat dimulai dari dua pertanyaan. Berapa latensi yang diperlukan, dan apakah prediksi butuh riwayat panjang selain kejadian terbaru. Latensi beberapa detik mengarah ke stream, menit sampai jam ke micro-batch, dan lebih lama ke batch."
+            },
+            {
+              "type": "code_example",
+              "filename": "pilih_pemrosesan.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\ndef pilih(latensi_detik, perlu_riwayat):\n    if latensi_detik <= 5:\n        return \"hibrida\" if perlu_riwayat else \"stream\"\n    if latensi_detik <= 3600:\n        return \"micro-batch\"\n    return \"batch\"\nkasus = [\n    (\"skor penipuan kartu saat pembayaran\", 1, True),\n    (\"email rekomendasi harian\", 86400, False),\n    (\"dasbor operasional\", 60, False),\n    (\"deteksi anomali sensor\", 2, False),\n    (\"pelatihan ulang model mingguan\", 604800, True),\n]\nprint(\"tabel keputusan pemrosesan\")\nfor nama, lat, riw in kasus:\n    print(nama, \"| latensi detik\", lat, \"| perlu riwayat\", riw, \"->\", pilih(lat, riw))",
+              "expected_output_note": "tabel keputusan pemrosesan\nskor penipuan kartu saat pembayaran | latensi detik 1 | perlu riwayat True -> hibrida\nemail rekomendasi harian | latensi detik 86400 | perlu riwayat False -> batch\ndasbor operasional | latensi detik 60 | perlu riwayat False -> micro-batch\ndeteksi anomali sensor | latensi detik 2 | perlu riwayat False -> stream\npelatihan ulang model mingguan | latensi detik 604800 | perlu riwayat True -> batch",
+              "explanation": "Kode mendefinisikan fungsi pemilih dari latensi dalam detik dan kebutuhan riwayat, lalu menerapkannya pada lima kasus dan mencetak tabel keputusan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca tabel keputusan\n\nSkor penipuan kartu saat pembayaran butuh latensi satu detik dan riwayat, sehingga hibrida: stream untuk kejadian terbaru dan batch untuk riwayat panjang. Email rekomendasi harian cukup batch. Dasbor operasional dengan latensi satu menit cocok dengan micro-batch. Deteksi anomali sensor dalam dua detik tanpa riwayat adalah stream murni. Pelatihan ulang mingguan adalah batch meski butuh riwayat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Aturan hanyalah titik awal\n\nAmbang lima detik dan satu jam di fungsi itu adalah pilihan untuk contoh, bukan standar. Keputusan nyata memperhitungkan biaya, kemampuan tim, dan akibat kesalahan. Namun bertanya tentang latensi dan riwayat lebih dulu mencegah memilih stream hanya karena terdengar modern."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memantau kesegaran\n\nPipeline yang berjalan masih bisa memberi data usang. Kesegaran dipantau dengan mengukur jeda antara waktu kejadian dan waktu data tersedia, dan melaporkannya sebagai persentil serta bagian yang melewati batas, bukan hanya rata rata."
+            },
+            {
+              "type": "code_example",
+              "filename": "pantau_kesegaran.py",
+              "runnable": true,
+              "code": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(10)\njam = 24\nper_jam = 4000\njeda = r.lognormal(math.log(8.0), 0.8, (jam, per_jam))\ninsiden = 14\nmask = r.random(per_jam) < 0.4\njeda[insiden, mask] += 300.0\nsemua = jeda.ravel()\nprint(\"sehari, empat ribu kejadian per jam, jam empat belas mengalami insiden\")\nprint(\"median\", round(float(np.median(semua)), 2), \"rata rata\", round(float(semua.mean()), 2), \"persentil sembilan puluh sembilan\", round(float(np.percentile(semua, 99)), 2))\nprint(\"bagian melewati enam puluh detik seharian\", round(float((semua > 60).mean()), 4))\nprint(\"jam | bagian melewati batas\")\ntanda = []\nfor j in range(jam):\n    b = float((jeda[j] > 60).mean())\n    if b > 0.05:\n        tanda.append(j)\n    if j in (12, 13, 14, 15):\n        print(j, round(b, 4))\nprint(\"jam yang ditandai oleh aturan lima persen\", tanda)\nbersih = r.lognormal(math.log(8.0), 0.8, per_jam * jam)\nprint(\"bagian melewati batas tanpa insiden\", round(float((bersih > 60).mean()), 4))",
+              "expected_output_note": "sehari, empat ribu kejadian per jam, jam empat belas mengalami insiden\nmedian 8.13 rata rata 15.98 persentil sembilan puluh sembilan 306.4\nbagian melewati enam puluh detik seharian 0.0225\njam | bagian melewati batas\n12 0.0055\n13 0.0067\n14 0.3997\n15 0.0053\njam yang ditandai oleh aturan lima persen [14]\nbagian melewati batas tanpa insiden 0.0065",
+              "explanation": "Kode membuat sehari data jeda dengan empat ribu kejadian per jam. Pada jam empat belas, empat puluh persen kejadian mendapat tambahan jeda tiga ratus detik. Kode menghitung median, rata rata, persentil sembilan puluh sembilan, bagian yang melewati enam puluh detik per jam, dan jam yang ditandai oleh aturan lima persen."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pemantauan\n\nMedian jeda sekitar delapan detik, tetapi rata rata sekitar enam belas detik dan persentil sembilan puluh sembilan sekitar tiga ratus enam detik. Seharian hanya sekitar dua koma dua persen kejadian melewati enam puluh detik, namun pada jam empat belas angkanya sekitar empat puluh persen, sedangkan jam jam lain sekitar setengah persen. Aturan lima persen menandai persis satu jam."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa utilisasi sembilan puluh sembilan persen berbahaya?",
+            "options": [
+              "Kapasitas habis seketika",
+              "Kedatangan tidak merata sehingga antrean sudah panjang sebelum kapasitas terlewati"
+            ],
+            "answer_index": 1,
+            "explanation": "Antrean maksimum sekitar seratus lima puluh enam pada contoh itu.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Mengapa persentil dan bukan rata rata",
+          "read_minutes": 2,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Mengapa persentil dan bukan rata rata\n\nRata rata dan median menyembunyikan insiden pada sebagian kecil kejadian. Rata rata bergeser tetapi tidak jelas kapan, sedangkan bagian yang melewati batas per jam langsung menunjuk jam bermasalah. Tanpa insiden, bagian melewati batas hanya sekitar setengah persen, sehingga ambang lima persen memberi ruang tanpa alarm palsu pada contoh ini."
+            },
+            {
+              "type": "text",
+              "markdown": "## Sketsa lain yang berguna\n\nJumlah unik hanyalah satu contoh. Ada sketsa untuk frekuensi butir yang sering muncul, untuk keanggotaan himpunan dengan galat satu arah, dan untuk kuantil. Semuanya memakai prinsip yang sama: menukar ketepatan dengan memori tetap yang tidak tumbuh bersama data. Sebelum memakainya, tulis galat yang bisa diterima, ukur pada data sampel, dan simpan hasil eksak sesekali dari jalur batch sebagai pembanding."
+            },
+            {
+              "type": "text",
+              "markdown": "## Koreksi dengan jalur batch\n\nPola yang sering dipakai pada sistem hibrida adalah membiarkan stream memberi taksiran cepat, lalu jalur batch menghitung ulang nilai eksak dan menimpanya. Pengguna mendapat jawaban segera, dan angka akhir tetap benar. Syaratnya adalah kedua jalur memakai definisi yang sama, atau skew yang dibahas di pelajaran sebelumnya muncul kembali dalam bentuk lain."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ambang peringatan\n\nAmbang lima persen pada contoh dipilih dengan melihat bahwa kondisi normal hanya menghasilkan sekitar setengah persen pelanggaran. Pada sistem nyata ambang diturunkan dari data historis dan disesuaikan bila terlalu sering menimbulkan alarm palsu. Alarm yang terlalu sering diabaikan orang, dan alarm yang diabaikan sama buruknya dengan tidak ada alarm."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi, kapasitas dan laju pada antrean dipilih untuk contoh dan antrean nyata memiliki banyak tahap, insiden dibuat sengaja besar, dan tabel keputusan hanya lima kasus."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kesalahan umum\n\nKesalahan umum pada pelajaran ini: menyimpan semua id padahal sketsa cukup; menjalankan sistem dengan utilisasi mendekati penuh; memilih stream tanpa menimbang biaya operasional; dan memantau kesegaran dengan rata rata saja."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ringkasan pelajaran\n\nSketsa menukar ketepatan dengan memori. Utilisasi mendekati satu membuat antrean meledak. Latensi dan kebutuhan riwayat memilih jenis pemrosesan. Persentil dan bagian pelanggaran batas menunjuk insiden kesegaran."
+            }
+          ],
+          "quick_check": {
+            "question": "Kasus mana yang paling cocok dengan jenis hibrida?",
+            "options": [
+              "Skor penipuan saat pembayaran yang butuh kejadian terbaru dan riwayat panjang",
+              "Email harian"
+            ],
+            "answer_index": 0,
+            "explanation": "Stream untuk kejadian terbaru dan batch untuk riwayat.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H2-04-3-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `antrean_stabil(laju_datang, kapasitas)` yang mengembalikan `\"stabil\"` bila laju datang lebih kecil dari kapasitas, dan `\"tidak stabil\"` selain itu.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def antrean_stabil(laju_datang, kapasitas):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "antrean_stabil(5, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert antrean_stabil(5, 10) == \"stabil\""
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "antrean_stabil(10, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert antrean_stabil(10, 10) == \"tidak stabil\""
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "antrean_stabil(11, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert antrean_stabil(11, 10) == \"tidak stabil\""
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "antrean_stabil(0, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert antrean_stabil(0, 10) == \"stabil\""
+              }
+            ]
+          },
+          "hint": "Bandingkan dengan tanda lebih kecil tegas.",
+          "solution": "def antrean_stabil(laju_datang, kapasitas):\n    return \"stabil\" if laju_datang < kapasitas else \"tidak stabil\"",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-04-3-ex2",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `pelanggaran_sla(jeda, batas)` yang mengembalikan bagian nilai pada `jeda` yang lebih besar dari `batas`, dibulatkan tiga desimal, dan `None` bila daftar kosong.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def pelanggaran_sla(jeda, batas):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "pelanggaran_sla([1, 2, 100], 60)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pelanggaran_sla([1, 2, 100], 60) == 0.333"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "pelanggaran_sla([], 60)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pelanggaran_sla([], 60) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "pelanggaran_sla([60], 60)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pelanggaran_sla([60], 60) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "pelanggaran_sla([61, 62], 60)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pelanggaran_sla([61, 62], 60) == 1.0"
+              }
+            ]
+          },
+          "hint": "Nilai yang sama dengan batas belum melanggar.",
+          "solution": "def pelanggaran_sla(jeda, batas):\n    if not jeda:\n        return None\n    return round(sum(1 for j in jeda if j > batas) / len(jeda), 3)",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-04-3-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `pilih_pemrosesan(latensi_detik, perlu_riwayat)`.",
+          "note": "Bila latensi paling lama lima detik kembalikan `\"hibrida\"` jika perlu riwayat dan `\"stream\"` jika tidak. Bila latensi paling lama tiga ribu enam ratus detik kembalikan `\"micro-batch\"`. Selain itu kembalikan `\"batch\"`.",
+          "filename": "solution.py",
+          "starter_code": "def pilih_pemrosesan(latensi_detik, perlu_riwayat):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "pilih_pemrosesan(1, False)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_pemrosesan(1, False) == \"stream\""
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "pilih_pemrosesan(1, True)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_pemrosesan(1, True) == \"hibrida\""
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "pilih_pemrosesan(600, False)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_pemrosesan(600, False) == \"micro-batch\""
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "pilih_pemrosesan(86400, False)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_pemrosesan(86400, False) == \"batch\""
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "pilih_pemrosesan(86400, True)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_pemrosesan(86400, True) == \"batch\""
+              },
+              {
+                "id": 6,
+                "name": "Kasus 6",
+                "label": "pilih_pemrosesan(3600, True)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pilih_pemrosesan(3600, True) == \"micro-batch\""
+              }
+            ]
+          },
+          "hint": "Periksa ambang dari yang terkecil.",
+          "solution": "def pilih_pemrosesan(latensi_detik, perlu_riwayat):\n    if latensi_detik <= 5:\n        return \"hibrida\" if perlu_riwayat else \"stream\"\n    if latensi_detik <= 3600:\n        return \"micro-batch\"\n    return \"batch\"",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H2-04-3-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `persentil(nilai, p)` dengan metode peringkat terdekat: urutkan nilai, ambil indeks `ceil(p / 100 * n)` dikurangi satu, dan kembalikan `None` bila daftar kosong.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def persentil(nilai, p):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "persentil([1, 2, 3, 4], 50)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert persentil([1, 2, 3, 4], 50) == 2"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "persentil([1, 2, 3, 4], 100)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert persentil([1, 2, 3, 4], 100) == 4"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "persentil([], 50)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert persentil([], 50) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "persentil([5], 95)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert persentil([5], 95) == 5"
+              },
+              {
+                "id": 5,
+                "name": "Kasus 5",
+                "label": "persentil(list(range(1, 11)), 95)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert persentil(list(range(1, 11)), 95) == 10"
+              }
+            ]
+          },
+          "hint": "Pembulatan ke atas dapat ditulis dengan pembagian lantai negatif.",
+          "solution": "def persentil(nilai, p):\n    if not nilai:\n        return None\n    s = sorted(nilai)\n    k = -(-p * len(s) // 100)\n    return s[int(k) - 1]",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang terjadi pada galat sketsa saat memori dinaikkan empat kali?",
+          "code": null,
+          "options": [
+            {
+              "label": "Galat turun kira kira separuh",
+              "description": ""
+            },
+            {
+              "label": "Galat hilang",
+              "description": ""
+            },
+            {
+              "label": "Galat naik",
+              "description": ""
+            },
+            {
+              "label": "Tidak berubah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Akar kuadrat.",
+          "explanation": "Galat rata rata turun dari sekitar enam koma tiga persen ke dua koma tiga persen lalu ke sekitar satu persen."
+        },
+        {
+          "q": "Mengapa utilisasi sembilan puluh sembilan persen berbahaya?",
+          "code": null,
+          "options": [
+            {
+              "label": "Kedatangan tidak merata sehingga antrean sudah panjang sebelum kapasitas terlewati",
+              "description": ""
+            },
+            {
+              "label": "Kapasitas habis seketika",
+              "description": ""
+            },
+            {
+              "label": "Data hilang",
+              "description": ""
+            },
+            {
+              "label": "Model rusak",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Tidak merata.",
+          "explanation": "Antrean maksimum sekitar seratus lima puluh enam pada contoh itu."
+        },
+        {
+          "q": "Kasus mana yang paling cocok dengan jenis hibrida?",
+          "code": null,
+          "options": [
+            {
+              "label": "Skor penipuan saat pembayaran yang butuh kejadian terbaru dan riwayat panjang",
+              "description": ""
+            },
+            {
+              "label": "Email harian",
+              "description": ""
+            },
+            {
+              "label": "Pelatihan mingguan",
+              "description": ""
+            },
+            {
+              "label": "Dasbor menit",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Dua kebutuhan.",
+          "explanation": "Stream untuk kejadian terbaru dan batch untuk riwayat."
+        },
+        {
+          "q": "Mengapa persentil lebih baik dari rata rata untuk pemantauan kesegaran?",
+          "code": null,
+          "options": [
+            {
+              "label": "Insiden pada sebagian kecil kejadian terlihat jelas pada persentil dan bagian pelanggaran",
+              "description": ""
+            },
+            {
+              "label": "Persentil lebih mudah dihitung",
+              "description": ""
+            },
+            {
+              "label": "Rata rata salah",
+              "description": ""
+            },
+            {
+              "label": "Persentil lebih kecil",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Sebagian kecil.",
+          "explanation": "Jam empat belas menunjukkan sekitar empat puluh persen melewati batas."
+        },
+        {
+          "q": "Mengapa sketsa cocok untuk stream dengan kejadian ganda?",
+          "code": null,
+          "options": [
+            {
+              "label": "Id ganda menghasilkan hash yang sama sehingga tidak mengubah taksiran",
+              "description": ""
+            },
+            {
+              "label": "Sketsa menghapus kejadian ganda lewat konfirmasi",
+              "description": ""
+            },
+            {
+              "label": "Sketsa selalu eksak",
+              "description": ""
+            },
+            {
+              "label": "Sketsa menyimpan semua id",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Hash sama.",
+          "explanation": "Nilai minimum yang sama tidak bertambah saat id yang sama masuk lagi."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menyimpan semua id padahal sketsa cukup untuk jumlah unik. Lebih baik: Pakai sketsa dan pilih ukurannya dengan memperhatikan galat rata rata dan terburuk.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menyimpan semua id padahal sketsa cukup untuk jumlah unik.",
+          "fix": "Pakai sketsa dan pilih ukurannya dengan memperhatikan galat rata rata dan terburuk."
+        },
+        {
+          "mistake": "Menjalankan pipeline dengan utilisasi mendekati penuh.",
+          "fix": "Sisakan kapasitas cadang dan sediakan tekanan balik."
+        },
+        {
+          "mistake": "Memantau kesegaran hanya dengan rata rata.",
+          "fix": "Laporkan persentil dan bagian yang melewati batas per jam."
+        }
+      ],
+      "summary": [
+        "Sketsa menukar ketepatan dengan memori dan galatnya turun kira kira separuh tiap memori naik empat kali.",
+        "Utilisasi mendekati satu membuat antrean meledak, jadi sisakan kapasitas cadang.",
+        "Latensi dan kebutuhan riwayat memilih batch, micro-batch, stream, atau hibrida.",
+        "Pantau kesegaran dengan persentil dan bagian pelanggaran batas per jam."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Sketsa, antrean, memilih pemrosesan, dan memantau kesegaran"
+          },
+          {
+            "type": "text",
+            "source": "Kode menaksir jumlah unik lima puluh ribu id dengan sketsa k nilai minimum: setiap id di hash ke bilangan antara nol dan satu, k nilai terkecil disimpan, dan taksirannya adalah k dikurangi satu dibagi nilai terkecil ke k. Kode mengulang dengan sepuluh garam hash dan mencatat galat relatif."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(8)\nn_unik = 50000\nids = [int(i) for i in range(n_unik)]\ndef nilai_hash(i, garam):\n    h = hashlib.md5((str(garam) + \":\" + str(i)).encode()).hexdigest()\n    return int(h[:15], 16) / float(16 ** 15)\nhasil = {64: [], 256: [], 1024: [], 4096: []}\nfor garam in range(10):\n    hs = sorted(nilai_hash(i, garam) for i in ids)\n    for k in hasil:\n        est = (k - 1) / hs[k - 1]\n        hasil[k].append(abs(est - n_unik) / n_unik)\nprint(\"jumlah unik nyata\", n_unik, \"sepuluh garam hash berbeda\")\nprint(\"k | angka disimpan | galat relatif rata rata | galat relatif terburuk\")\nfor k in hasil:\n    print(k, k, round(float(np.mean(hasil[k])), 4), round(float(np.max(hasil[k])), 4))"
+          },
+          {
+            "type": "text",
+            "source": "Kode mensimulasikan satu jam dengan kapasitas seratus butir per detik dan kedatangan Poisson pada empat laju: lima puluh, sembilan puluh, sembilan puluh sembilan, dan seratus sepuluh. Kode mencatat antrean maksimum, antrean rata rata, antrean akhir, dan persentil sembilan puluh lima waktu tunggu."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\ndef simulasi(lam, mu, detik=3600, benih=9):\n    r = np.random.default_rng(benih)\n    antre = 0.0\n    maks = 0.0\n    tot = 0.0\n    tunggu = []\n    for _ in range(detik):\n        datang = int(r.poisson(lam))\n        antre += datang\n        tunggu.append(antre / mu)\n        antre = max(0.0, antre - mu)\n        maks = max(maks, antre)\n        tot += antre\n    return maks, tot / detik, antre, float(np.percentile(tunggu, 95))\nprint(\"kapasitas seratus butir per detik, simulasi satu jam\")\nprint(\"laju datang | utilisasi | antrean maksimum | antrean rata rata | antrean akhir | tunggu persentil sembilan puluh lima detik\")\nfor lam in [50, 90, 99, 110]:\n    m, a, f, w = simulasi(lam, 100)\n    print(lam, lam / 100, round(m, 1), round(a, 1), round(f, 1), round(w, 2))"
+          },
+          {
+            "type": "text",
+            "source": "Kode mendefinisikan fungsi pemilih dari latensi dalam detik dan kebutuhan riwayat, lalu menerapkannya pada lima kasus dan mencetak tabel keputusan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\ndef pilih(latensi_detik, perlu_riwayat):\n    if latensi_detik <= 5:\n        return \"hibrida\" if perlu_riwayat else \"stream\"\n    if latensi_detik <= 3600:\n        return \"micro-batch\"\n    return \"batch\"\nkasus = [\n    (\"skor penipuan kartu saat pembayaran\", 1, True),\n    (\"email rekomendasi harian\", 86400, False),\n    (\"dasbor operasional\", 60, False),\n    (\"deteksi anomali sensor\", 2, False),\n    (\"pelatihan ulang model mingguan\", 604800, True),\n]\nprint(\"tabel keputusan pemrosesan\")\nfor nama, lat, riw in kasus:\n    print(nama, \"| latensi detik\", lat, \"| perlu riwayat\", riw, \"->\", pilih(lat, riw))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat sehari data jeda dengan empat ribu kejadian per jam. Pada jam empat belas, empat puluh persen kejadian mendapat tambahan jeda tiga ratus detik. Kode menghitung median, rata rata, persentil sembilan puluh sembilan, bagian yang melewati enam puluh detik per jam, dan jam yang ditandai oleh aturan lima persen."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport hashlib\nimport numpy as np\n\nr = np.random.default_rng(10)\njam = 24\nper_jam = 4000\njeda = r.lognormal(math.log(8.0), 0.8, (jam, per_jam))\ninsiden = 14\nmask = r.random(per_jam) < 0.4\njeda[insiden, mask] += 300.0\nsemua = jeda.ravel()\nprint(\"sehari, empat ribu kejadian per jam, jam empat belas mengalami insiden\")\nprint(\"median\", round(float(np.median(semua)), 2), \"rata rata\", round(float(semua.mean()), 2), \"persentil sembilan puluh sembilan\", round(float(np.percentile(semua, 99)), 2))\nprint(\"bagian melewati enam puluh detik seharian\", round(float((semua > 60).mean()), 4))\nprint(\"jam | bagian melewati batas\")\ntanda = []\nfor j in range(jam):\n    b = float((jeda[j] > 60).mean())\n    if b > 0.05:\n        tanda.append(j)\n    if j in (12, 13, 14, 15):\n        print(j, round(b, 4))\nprint(\"jam yang ditandai oleh aturan lima persen\", tanda)\nbersih = r.lognormal(math.log(8.0), 0.8, per_jam * jam)\nprint(\"bagian melewati batas tanpa insiden\", round(float((bersih > 60).mean()), 4))"
+          }
+        ]
+      }
+    }
+  ],
+  "video": {
+    "needed": false,
+    "kind": "none",
+    "reason": "Isi modul berupa konsep dan kode yang cukup jelas dalam teks.",
+    "brief": []
+  },
+  "references": [
+    {
+      "book": "Designing Machine Learning Systems (Chip Huyen)",
+      "chapters": "bab 2"
+    }
+  ]
+}

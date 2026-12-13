@@ -1,0 +1,1683 @@
+{
+  "schema_version": 2,
+  "course_id": "H5",
+  "module_no": 4,
+  "title": "Pencatatan eksperimen",
+  "estimated_minutes": 105,
+  "learning_outcomes": [
+    "Mencatat benih, data, konfigurasi, dan metrik tiap run dengan id yang stabil",
+    "Membandingkan run dengan memperhitungkan derau benih, ablasi, dan uji berpasangan",
+    "Melaporkan hasil dengan jujur dan memastikan run dapat diulang dari catatannya"
+  ],
+  "lesson_count": 3,
+  "exercise_count": 12,
+  "practice_preview": {
+    "lesson_id": "H5-04-1",
+    "exercise_id": "H5-04-1-ex4",
+    "level_label": "Tantangan",
+    "code_preview": "def run_terbaik(log, metrik, tinggi=True):\n    ..."
+  },
+  "lessons": [
+    {
+      "lesson_id": "H5-04-1",
+      "title": "Dasar pencatatan: benih acak, sidik jari data, dan id konfigurasi",
+      "estimated_minutes": 35,
+      "read_minutes": 10,
+      "objectives": [
+        "Menjelaskan mengapa hasil eksperimen yang tidak dicatat tidak dapat dipercaya atau diulang",
+        "Mengukur seberapa besar benih acak menggeser metrik pada data yang sama",
+        "Membuat sidik jari data dan id konfigurasi dengan hash yang stabil",
+        "Menyimpan catatan run sebagai baris json dan membacanya kembali"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Mengapa eksperimen perlu dicatat",
+          "read_minutes": 4,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Mengapa eksperimen perlu dicatat\n\nPengembangan model berisi puluhan sampai ratusan percobaan: fitur ditambah, parameter diubah, data dibersihkan ulang. Tanpa catatan, yang tersisa hanya ingatan tentang model yang tampak paling baik. Seminggu kemudian tidak ada yang tahu data versi mana yang dipakai, benih berapa, atau langkah praproses apa. Pencatatan eksperimen adalah kebiasaan menyimpan semua hal yang menentukan hasil, supaya hasil itu dapat diperiksa, dibandingkan, dan diulang."
+            },
+            {
+              "type": "text",
+              "markdown": "## Apa yang harus dicatat\n\nCatatan minimal satu run mencakup lima kelompok: kode atau versi kode, data dan cara membaginya, konfigurasi atau parameter, lingkungan seperti versi pustaka, dan hasil berupa metrik. Satu kelompok yang hilang sudah cukup untuk membuat run tidak dapat diulang. Kita akan melihat contoh nyata dari akibatnya di pelajaran ketiga."
+            },
+            {
+              "type": "text",
+              "markdown": "## Sumber ketidakpastian yang pertama\n\nBanyak algoritma memakai bilangan acak: pemisahan data, inisialisasi bobot, pengambilan sampel bootstrap, urutan butir saat pelatihan. Bila benih acak tidak dikunci, dua pelatihan dengan kode dan data yang sama memberi hasil yang berbeda. Pertanyaannya adalah seberapa besar bedanya, karena itu menentukan selisih mana yang layak dipercaya."
+            },
+            {
+              "type": "code_example",
+              "filename": "pengaruh_benih.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"hutan acak yang sama dilatih berulang kali, aliran acak yang terus berjalan lawan benih dikunci, AUC uji, simpangan baku antar sepuluh pelatihan pada data yang sama, tiga ratus butir latih\")\nr = np.random.default_rng(0)\ndef buat(n):\n    X = r.normal(0, 1, (n, 6))\n    z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 0.8 * np.sin(2 * X[:, 3])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nX, y = buat(300)\nXt, yt = buat(3000)\naliran = np.random.RandomState(123)\nbebas = [roc_auc_score(yt, RandomForestClassifier(30, random_state=aliran, n_jobs=1).fit(X, y).predict_proba(Xt)[:, 1]) for _ in range(10)]\nkunci = [roc_auc_score(yt, RandomForestClassifier(30, random_state=7, n_jobs=1).fit(X, y).predict_proba(Xt)[:, 1]) for _ in range(10)]\nbeda = [roc_auc_score(yt, RandomForestClassifier(30, random_state=s, n_jobs=1).fit(X, y).predict_proba(Xt)[:, 1]) for s in range(10)]\nprint(\"aliran berjalan:    rentang\", round(max(bebas) - min(bebas), 4), \"simpangan baku\", round(float(np.std(bebas)), 4))\nprint(\"benih dikunci sama:  rentang\", round(max(kunci) - min(kunci), 4), \"simpangan baku\", round(float(np.std(kunci)), 4))\nprint(\"sepuluh benih berbeda: rentang\", round(max(beda) - min(beda), 4), \"simpangan baku\", round(float(np.std(beda)), 4))",
+              "expected_output_note": "hutan acak yang sama dilatih berulang kali, aliran acak yang terus berjalan lawan benih dikunci, AUC uji, simpangan baku antar sepuluh pelatihan pada data yang sama, tiga ratus butir latih\naliran berjalan:    rentang 0.0157 simpangan baku 0.0047\nbenih dikunci sama:  rentang 0.0 simpangan baku 0.0\nsepuluh benih berbeda: rentang 0.0169 simpangan baku 0.005",
+              "explanation": "Kode melatih hutan acak tiga puluh pohon pada data simulasi tiga ratus butir sebanyak sepuluh kali dalam tiga cara: dengan satu aliran acak yang terus berjalan tanpa benih baru tiap kali, dengan benih sama, dan dengan sepuluh benih berbeda. AUC dihitung pada tiga ribu butir uji dan dilaporkan rentang serta simpangan baku."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pengaruh benih\n\nDengan aliran acak yang terus berjalan, sepuluh pelatihan pada data yang sama memberi AUC dengan rentang sekitar nol koma nol satu lima tujuh dan simpangan baku sekitar nol koma nol nol empat tujuh. Dengan benih dikunci, rentang dan simpangan baku sama dengan nol: sepuluh pelatihan menghasilkan angka yang persis sama. Sepuluh benih berbeda memberi rentang sekitar nol koma nol satu enam sembilan dan simpangan baku sekitar nol koma nol nol lima, hampir sama dengan kasus aliran berjalan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti pengaruh benih\n\nPada simulasi ini benih saja menggeser AUC sekitar satu koma enam sampai satu koma tujuh poin dari yang terendah ke yang tertinggi, padahal tidak ada yang berubah selain angka acak. Perbaikan model yang hanya sebesar satu poin tidak dapat dibedakan dari pergantian benih. Mengunci benih membuat hasil dapat diulang persis, tetapi tidak menghilangkan ketidakpastian itu, hanya menyembunyikannya di balik satu angka. Ukuran yang jujur adalah mengulang dengan beberapa benih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Sidik jari data\n\nHasil bergantung pada data yang tepat, dan data berubah tanpa kita sadari: ada baris yang dibuang, kolom yang dibulatkan, urutan yang dikocok. Cara murah untuk mengenali data adalah hash, yaitu ringkasan pendek yang berubah bila isi data berubah sedikit pun. Hash dari isi data disimpan bersama catatan run, dan dua run dengan hash sama berarti memakai data yang sama."
+            },
+            {
+              "type": "code_example",
+              "filename": "sidik_jari_data.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nimport hashlib\nprint(\"sidik jari data memakai hash, tiga versi data dengan perbedaan kecil, delapan karakter pertama hash dan jumlah baris\")\ndef sidik(A):\n    return hashlib.sha256(np.ascontiguousarray(A).tobytes()).hexdigest()[:8]\nr = np.random.default_rng(0)\nA = r.normal(0, 1, (1000, 4))\nB = A.copy()\nB[500, 2] += 1e-9\nC = A[:-1]\nD = A.astype(np.float32)\nfor nama, M in ((\"data asli\", A), (\"satu nilai berubah sangat kecil\", B), (\"satu baris dibuang\", C), (\"tipe angka diubah\", D), (\"data asli diulang\", A.copy())):\n    print(nama, sidik(M), len(M))\nprint(\"urutan baris diacak\", sidik(A[np.random.default_rng(1).permutation(1000)]))",
+              "expected_output_note": "sidik jari data memakai hash, tiga versi data dengan perbedaan kecil, delapan karakter pertama hash dan jumlah baris\ndata asli d824c7e7 1000\nsatu nilai berubah sangat kecil bc4682d7 1000\nsatu baris dibuang fc9a71e1 999\ntipe angka diubah dd601887 1000\ndata asli diulang d824c7e7 1000\nurutan baris diacak d9cbe17a",
+              "explanation": "Kode menghitung hash sha dua lima enam dari byte matriks seribu baris, lalu membandingkan lima versi: data asli, satu nilai diubah sebesar satu per satu miliar, satu baris dibuang, tipe angka diubah ke float tiga puluh dua, dan salinan data asli. Terakhir urutan baris diacak."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa fungsi mengunci benih acak?",
+            "options": [
+              "Membuat hasil dapat diulang persis",
+              "Menghilangkan ketidakpastian model"
+            ],
+            "answer_index": 0,
+            "explanation": "Benih tetap memberi hasil sama untuk kode dan data yang sama, tetapi tidak mengubah seberapa sensitif model pada benih.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca sidik jari data",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca sidik jari data\n\nData asli dan salinannya memberi hash yang sama, sedangkan keempat perubahan memberi hash yang berbeda semua: perubahan satu nilai sebesar satu per satu miliar, membuang satu baris, mengganti tipe angka, dan mengacak urutan baris. Hash tidak memberi tahu apa yang berubah, hanya bahwa sesuatu berubah. Itu cukup untuk mencegah kekeliruan terbesar, yaitu membandingkan dua run yang ternyata memakai data berbeda."
+            },
+            {
+              "type": "text",
+              "markdown": "## Catatan tentang hash\n\nHash yang sama bukan jaminan bahwa isinya sama menurut arti bisnis. Mengacak urutan baris mengubah hash walau isi himpunan data sama, dan mengganti tipe angka mengubah hash walau nilainya sama. Kadang itu yang diinginkan dan kadang tidak. Putuskan sejak awal apa yang dihitung: byte mentah, atau isi yang sudah diurutkan dan diseragamkan tipenya. Untuk data besar, hash dihitung per berkas atau per partisi, bukan dari seluruh data dalam memori."
+            },
+            {
+              "type": "text",
+              "markdown": "## Id konfigurasi\n\nKonfigurasi sebuah run adalah kamus parameter. Supaya run dapat dicari dan dua run dengan konfigurasi sama dikenali, konfigurasi diubah menjadi teks yang baku lalu di hash menjadi id pendek. Kuncinya adalah teks yang baku: kamus dengan isi sama tetapi urutan kunci berbeda harus memberi id sama."
+            },
+            {
+              "type": "code_example",
+              "filename": "id_konfigurasi.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nimport hashlib\nimport json\nprint(\"id run dari hash konfigurasi, urutan kunci tidak boleh memengaruhi id tetapi nilai yang berbeda harus\")\ndef id_run(cfg):\n    return hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:8]\na = {\"model\": \"rf\", \"n_pohon\": 100, \"daun\": 5, \"benih\": 1}\nb = {\"benih\": 1, \"daun\": 5, \"n_pohon\": 100, \"model\": \"rf\"}\nc = dict(a, benih=2)\nd = dict(a, daun=5.0)\ne = dict(a, n_pohon=\"100\")\nfor nama, cfg in ((\"asli\", a), (\"urutan kunci dibalik\", b), (\"benih diganti\", c), (\"daun lima sebagai desimal\", d), (\"jumlah pohon sebagai teks\", e)):\n    print(nama, id_run(cfg))\nprint(\"id tanpa sort_keys untuk dua urutan kunci\", hashlib.sha256(json.dumps(a).encode()).hexdigest()[:8], hashlib.sha256(json.dumps(b).encode()).hexdigest()[:8])",
+              "expected_output_note": "id run dari hash konfigurasi, urutan kunci tidak boleh memengaruhi id tetapi nilai yang berbeda harus\nasli fbea4233\nurutan kunci dibalik fbea4233\nbenih diganti 034e894a\ndaun lima sebagai desimal 3be09f77\njumlah pohon sebagai teks e271ae23\nid tanpa sort_keys untuk dua urutan kunci a50eb2dd 725681de",
+              "explanation": "Kode membuat id run dari hash json konfigurasi dengan kunci diurutkan. Lima konfigurasi dibandingkan: asli, urutan kunci dibalik, benih diganti, nilai lima ditulis sebagai lima koma nol, dan jumlah pohon ditulis sebagai teks. Terakhir id tanpa pengurutan kunci untuk dua urutan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca id konfigurasi\n\nUrutan kunci dibalik memberi id yang sama dengan yang asli, sedangkan mengganti benih memberi id berbeda. Menulis nilai lima sebagai lima koma nol juga memberi id berbeda, begitu pula menulis jumlah pohon sebagai teks. Tanpa pengurutan kunci dua urutan memberi dua id berbeda. Jadi pengurutan kunci wajib, dan tipe nilai ikut menentukan id."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti id konfigurasi\n\nDua tipe galat muncul dari sini. Galat pertama, id yang berbeda untuk konfigurasi yang sama, membuat satu eksperimen tercatat dua kali. Galat kedua, id yang sama untuk konfigurasi yang berbeda, lebih berbahaya tetapi tidak terjadi di sini karena nilai yang berbeda memberi hash yang berbeda. Praktik baiknya: seragamkan tipe parameter sebelum dicatat, misalnya selalu bilangan bulat untuk jumlah pohon."
+            }
+          ],
+          "quick_check": {
+            "question": "Pada simulasi, kira kira berapa geser AUC hanya karena benih yang berbeda?",
+            "options": [
+              "Nol",
+              "Sekitar satu sampai dua poin"
+            ],
+            "answer_index": 1,
+            "explanation": "Rentang sepuluh benih sekitar nol koma nol satu tujuh dan simpangan baku sekitar nol koma nol nol lima.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Catatan sebagai baris json",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Catatan sebagai baris json\n\nFormat catatan paling sederhana adalah satu baris json per run di sebuah berkas teks, dengan kolom nama run, parameter, dan metrik. Format ini aman ditambah di akhir, mudah dibaca manusia, dan dapat dibaca banyak alat. Mulai dengan berkas seperti ini sebelum memakai layanan pelacak penuh, karena kebiasaan menulis catatan lebih penting daripada alatnya."
+            },
+            {
+              "type": "code_example",
+              "filename": "catatan_json.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nimport io\nimport json\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"enam konfigurasi hutan acak dicatat sebagai baris json pada satu berkas teks, lalu dibaca kembali untuk menyusun tabel dan memilih yang terbaik menurut validasi, nilai uji hanya dilaporkan\")\nr = np.random.default_rng(0)\ndef buat(n):\n    X = r.normal(0, 1, (n, 6))\n    z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 0.8 * np.sin(2 * X[:, 3])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nX, y = buat(400)\nXv, yv = buat(600)\nXt, yt = buat(3000)\nlog = io.StringIO()\nfor i, (leaf, mf) in enumerate([(1, 0.3), (1, 0.7), (5, 0.3), (5, 0.7), (20, 0.3), (20, 0.7)]):\n    m = RandomForestClassifier(40, min_samples_leaf=leaf, max_features=mf, random_state=0, n_jobs=1).fit(X, y)\n    log.write(json.dumps({\"run\": i, \"params\": {\"min_samples_leaf\": leaf, \"max_features\": mf}, \"val_auc\": round(roc_auc_score(yv, m.predict_proba(Xv)[:, 1]), 4), \"test_auc\": round(roc_auc_score(yt, m.predict_proba(Xt)[:, 1]), 4)}) + \"\\n\")\nbaris = [json.loads(t) for t in log.getvalue().splitlines()]\nprint(\"jumlah baris tercatat\", len(baris))\nfor b in sorted(baris, key=lambda b: -b[\"val_auc\"]):\n    print(b[\"run\"], b[\"params\"], b[\"val_auc\"], b[\"test_auc\"])\nterbaik = max(baris, key=lambda b: b[\"val_auc\"])\nprint(\"terbaik menurut validasi: run\", terbaik[\"run\"], \"uji\", terbaik[\"test_auc\"], \"uji tertinggi sebenarnya\", max(b[\"test_auc\"] for b in baris))",
+              "expected_output_note": "enam konfigurasi hutan acak dicatat sebagai baris json pada satu berkas teks, lalu dibaca kembali untuk menyusun tabel dan memilih yang terbaik menurut validasi, nilai uji hanya dilaporkan\njumlah baris tercatat 6\n2 {'min_samples_leaf': 5, 'max_features': 0.3} 0.8003 0.7835\n4 {'min_samples_leaf': 20, 'max_features': 0.3} 0.7998 0.789\n3 {'min_samples_leaf': 5, 'max_features': 0.7} 0.7954 0.787\n0 {'min_samples_leaf': 1, 'max_features': 0.3} 0.7953 0.7784\n5 {'min_samples_leaf': 20, 'max_features': 0.7} 0.7944 0.7888\n1 {'min_samples_leaf': 1, 'max_features': 0.7} 0.7844 0.7834\nterbaik menurut validasi: run 2 uji 0.7835 uji tertinggi sebenarnya 0.789",
+              "explanation": "Kode menjalankan enam konfigurasi hutan acak dan menulis tiap run sebagai satu baris json ke berkas teks di memori. Baris dibaca kembali, diurutkan menurut AUC validasi, dan run terbaik menurut validasi dibandingkan dengan nilai uji."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca catatan json\n\nEnam baris tercatat dan terbaca kembali. Run terbaik menurut validasi memakai daun minimum lima dan fraksi fitur nol koma tiga, dengan AUC validasi sekitar nol koma delapan nol nol tiga dan AUC uji sekitar nol koma tujuh delapan tiga lima. Run dengan AUC uji tertinggi mencapai sekitar nol koma tujuh delapan sembilan. Rentang validasi antar enam konfigurasi sekitar nol koma nol satu enam, dan rentang uji sekitar nol koma nol satu nol enam."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti catatan json\n\nCatatan memungkinkan dua hal yang sulit dilakukan dari ingatan: memilih berdasarkan angka validasi dan bukan kesan, dan melaporkan nilai uji run terpilih tanpa melihat seluruh nilai uji untuk memilih. Pada contoh ini run yang dipilih validasi tidak sama dengan yang terbaik di uji, selisihnya sekitar setengah poin. Itu wajar, dan justru itulah alasan nilai uji tidak dipakai untuk memilih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kebiasaan yang membuat catatan berguna\n\nCatatan hanya berguna bila ditulis otomatis. Bila mencatat bergantung pada kemauan di tengah malam, sebagian run akan terlewat, dan justru run yang gagal sering paling sedikit dicatat. Buat satu fungsi yang membungkus pelatihan dan penulisan catatan, lalu jalankan semua percobaan lewat fungsi itu. Catat juga run yang jelek, karena run yang jelek memberi tahu apa yang sudah dicoba dan tidak berhasil, sehingga orang lain atau diri sendiri di bulan depan tidak mengulanginya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Nama run dan catatan bebas\n\nSelain id yang dihasilkan mesin, beri tiap run satu kalimat tujuan, misalnya fitur apa yang diuji. Id membuat run dapat dicari, sedangkan kalimat tujuan membuatnya dapat dipahami. Dua hal ini saling melengkapi dan tidak saling menggantikan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi sederhana dengan satu pengacak, dan pengaruh benih bergantung pada ukuran data: dengan tiga ratus butir latih pengaruhnya sekitar satu koma enam sampai satu koma tujuh poin, dan pada data jauh lebih besar akan lebih kecil. Enam konfigurasi itu sedikit, dan selisih validasi dan uji dari satu pembagian tidak dapat digeneralisasi. Hash menunjukkan perbedaan, bukan penyebabnya."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang ditunjukkan hash data yang berbeda antara dua run?",
+            "options": [
+              "Data berubah, tanpa menyebut apa yang berubah",
+              "Model berubah"
+            ],
+            "answer_index": 0,
+            "explanation": "Hash hanya mendeteksi perbedaan isi, bukan penyebab.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-04-1-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `id_konfigurasi(cfg)` yang mengubah kamus `cfg` menjadi teks json dengan kunci diurutkan, menghitung hash sha dua lima enam dari teks itu, dan mengembalikan delapan karakter pertama dari hash heksadesimal.",
+          "note": "Gunakan `hashlib` dan `json`.",
+          "filename": "solution.py",
+          "starter_code": "def id_konfigurasi(cfg):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "id_konfigurasi({\"a\": 1, \"b\": 2})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert id_konfigurasi({\"a\": 1, \"b\": 2}) == id_konfigurasi({\"b\": 2, \"a\": 1})"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "id_konfigurasi({\"a\": 1})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert id_konfigurasi({\"a\": 1}) != id_konfigurasi({\"a\": 2})"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "len(id_konfigurasi({}))",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert len(id_konfigurasi({})) == 8"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "id_konfigurasi({\"a\": 1})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert id_konfigurasi({\"a\": 1}) != id_konfigurasi({\"a\": \"1\"})"
+              }
+            ]
+          },
+          "hint": "Gunakan `json.dumps` dengan `sort_keys=True` lalu `hexdigest` dan ambil delapan karakter pertama.",
+          "solution": "def id_konfigurasi(cfg):\n    import hashlib\n    import json\n    return hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:8]",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-04-1-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `hash_data(baris)` yang menerima daftar baris, tiap baris daftar nilai.",
+          "note": "Gabungkan nilai tiap baris dengan koma, gabungkan baris dengan baris baru, lalu kembalikan delapan karakter pertama hash sha dua lima enam teks itu.",
+          "filename": "solution.py",
+          "starter_code": "def hash_data(baris):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "hash_data([[1, 2], [3, 4]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hash_data([[1, 2], [3, 4]]) == hash_data([[1, 2], [3, 4]])"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "hash_data([[1, 2], [3, 4]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hash_data([[1, 2], [3, 4]]) != hash_data([[3, 4], [1, 2]])"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "hash_data([[1, 2]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert hash_data([[1, 2]]) != hash_data([[1, 3]])"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "len(hash_data([]))",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert len(hash_data([])) == 8"
+              }
+            ]
+          },
+          "hint": "Ubah tiap nilai menjadi teks dengan `str` sebelum digabung.",
+          "solution": "def hash_data(baris):\n    import hashlib\n    teks = \"\\n\".join(\",\".join(str(v) for v in b) for b in baris)\n    return hashlib.sha256(teks.encode()).hexdigest()[:8]",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-04-1-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `catat_run(log, nama, params, metrik)` yang menambahkan satu baris teks json ke daftar `log` berisi kunci `nama`, `params`, dan `metrik` dengan kunci diurutkan, lalu mengembalikan `log`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def catat_run(log, nama, params, metrik):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "import json",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "len(log)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "log = catat_run([], \"r1\", {\"a\": 1}, {\"auc\": 0.7})\nassert len(log) == 1"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "json.loads(log[0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert json.loads(log[0]) == {\"nama\": \"r1\", \"params\": {\"a\": 1}, \"metrik\": {\"auc\": 0.7}}"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "len(catat_run(log, \"r2\", {}, {}))",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert len(catat_run(log, \"r2\", {}, {})) == 2"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "catat_run([], \"r\", {}, {})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert catat_run([], \"r\", {}, {})[0] == '{\"metrik\": {}, \"nama\": \"r\", \"params\": {}}'"
+              }
+            ]
+          },
+          "hint": "Pakai `json.dumps(..., sort_keys=True)` lalu `append`.",
+          "solution": "def catat_run(log, nama, params, metrik):\n    import json\n    log.append(json.dumps({\"nama\": nama, \"params\": params, \"metrik\": metrik}, sort_keys=True))\n    return log",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-04-1-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `run_terbaik(log, metrik, tinggi=True)` yang membaca daftar baris json bentuk `{\"nama\": ..., \"params\": ..., \"metrik\": {...}}` dan mengembalikan nama run dengan nilai terbaik pada metrik yang diminta.",
+          "note": "Bila `tinggi` salah, nilai terkecil yang terbaik. Bila ada nilai sama, pilih run yang tercatat lebih dulu. Kembalikan `None` untuk log kosong.",
+          "filename": "solution.py",
+          "starter_code": "def run_terbaik(log, metrik, tinggi=True):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "import json",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "run_terbaik([], \"auc\")",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "def baris(n, m):\n    return json.dumps({\"nama\": n, \"params\": {}, \"metrik\": m})\nassert run_terbaik([], \"auc\") is None"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "run_terbaik([baris(\"a\", {\"auc\": 0.7}), baris(...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert run_terbaik([baris(\"a\", {\"auc\": 0.7}), baris(\"b\", {\"auc\": 0.8})], \"auc\") == \"b\""
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "run_terbaik([baris(\"a\", {\"rmse\": 3}), baris(\"...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert run_terbaik([baris(\"a\", {\"rmse\": 3}), baris(\"b\", {\"rmse\": 2})], \"rmse\", False) == \"b\""
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "run_terbaik([baris(\"a\", {\"auc\": 0.7}), baris(...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert run_terbaik([baris(\"a\", {\"auc\": 0.7}), baris(\"b\", {\"auc\": 0.7})], \"auc\") == \"a\""
+              }
+            ]
+          },
+          "hint": "Bandingkan dengan tanda lebih besar secara tegas agar run pertama menang saat seri.",
+          "solution": "def run_terbaik(log, metrik, tinggi=True):\n    import json\n    terbaik = None\n    nilai = None\n    for t in log:\n        r = json.loads(t)\n        v = r[\"metrik\"][metrik]\n        if nilai is None or (v > nilai if tinggi else v < nilai):\n            nilai = v\n            terbaik = r[\"nama\"]\n    return terbaik",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa fungsi mengunci benih acak?",
+          "code": null,
+          "options": [
+            {
+              "label": "Membuat hasil dapat diulang persis",
+              "description": ""
+            },
+            {
+              "label": "Menghilangkan ketidakpastian model",
+              "description": ""
+            },
+            {
+              "label": "Membuat model lebih akurat",
+              "description": ""
+            },
+            {
+              "label": "Mempercepat pelatihan",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat rentang dengan benih dikunci.",
+          "explanation": "Benih tetap memberi hasil sama untuk kode dan data yang sama, tetapi tidak mengubah seberapa sensitif model pada benih."
+        },
+        {
+          "q": "Pada simulasi, kira kira berapa geser AUC hanya karena benih yang berbeda?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar satu sampai dua poin",
+              "description": ""
+            },
+            {
+              "label": "Nol",
+              "description": ""
+            },
+            {
+              "label": "Sekitar dua puluh poin",
+              "description": ""
+            },
+            {
+              "label": "Tidak dapat diukur",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat rentang AUC.",
+          "explanation": "Rentang sepuluh benih sekitar nol koma nol satu tujuh dan simpangan baku sekitar nol koma nol nol lima."
+        },
+        {
+          "q": "Apa yang ditunjukkan hash data yang berbeda antara dua run?",
+          "code": null,
+          "options": [
+            {
+              "label": "Data berubah, tanpa menyebut apa yang berubah",
+              "description": ""
+            },
+            {
+              "label": "Model berubah",
+              "description": ""
+            },
+            {
+              "label": "Metrik naik",
+              "description": ""
+            },
+            {
+              "label": "Benih sama",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Hash adalah ringkasan.",
+          "explanation": "Hash hanya mendeteksi perbedaan isi, bukan penyebab."
+        },
+        {
+          "q": "Mengapa kunci json diurutkan sebelum membuat id konfigurasi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Agar kamus yang sama dengan urutan berbeda memberi id sama",
+              "description": ""
+            },
+            {
+              "label": "Agar id lebih pendek",
+              "description": ""
+            },
+            {
+              "label": "Agar hash lebih aman",
+              "description": ""
+            },
+            {
+              "label": "Agar json lebih cepat dibaca",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat id tanpa pengurutan.",
+          "explanation": "Tanpa pengurutan dua urutan kunci memberi dua id berbeda."
+        },
+        {
+          "q": "Mengapa nilai uji tidak dipakai memilih run terbaik?",
+          "code": null,
+          "options": [
+            {
+              "label": "Pemilihan memakai nilai uji membuat nilai itu terlalu optimistis",
+              "description": ""
+            },
+            {
+              "label": "Nilai uji tidak pernah dicatat",
+              "description": ""
+            },
+            {
+              "label": "Nilai uji selalu rendah",
+              "description": ""
+            },
+            {
+              "label": "Validasi tidak ada",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Pilih dengan validasi.",
+          "explanation": "Run yang dipilih validasi dan run terbaik di uji tidak sama, dan memilih di uji membuat laporan menjadi bias."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Mengunci benih lalu menganggap hasil pasti benar. Lebih baik: Benih tetap hanya membuat hasil dapat diulang. Ulangi dengan beberapa benih untuk melihat besar ketidakpastian.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Mengunci benih lalu menganggap hasil pasti benar.",
+          "fix": "Benih tetap hanya membuat hasil dapat diulang. Ulangi dengan beberapa benih untuk melihat besar ketidakpastian."
+        },
+        {
+          "mistake": "Membandingkan dua run tanpa memeriksa bahwa datanya sama.",
+          "fix": "Catat hash data pada tiap run dan bandingkan dulu sebelum membandingkan metrik."
+        },
+        {
+          "mistake": "Menulis konfigurasi tanpa urutan baku.",
+          "fix": "Urutkan kunci dan seragamkan tipe nilai sebelum membuat id."
+        }
+      ],
+      "summary": [
+        "Catat kode, data, konfigurasi, lingkungan, dan hasil untuk tiap run.",
+        "Benih yang dikunci membuat hasil dapat diulang, bukan pasti.",
+        "Hash data dan id konfigurasi membuat run dapat dikenali dan dibandingkan.",
+        "Baris json per run adalah awal pencatatan yang cukup sederhana."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Dasar pencatatan: benih acak, sidik jari data, dan id konfigurasi"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih hutan acak tiga puluh pohon pada data simulasi tiga ratus butir sebanyak sepuluh kali dalam tiga cara: dengan satu aliran acak yang terus berjalan tanpa benih baru tiap kali, dengan benih sama, dan dengan sepuluh benih berbeda. AUC dihitung pada tiga ribu butir uji dan dilaporkan rentang serta simpangan baku."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"hutan acak yang sama dilatih berulang kali, aliran acak yang terus berjalan lawan benih dikunci, AUC uji, simpangan baku antar sepuluh pelatihan pada data yang sama, tiga ratus butir latih\")\nr = np.random.default_rng(0)\ndef buat(n):\n    X = r.normal(0, 1, (n, 6))\n    z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 0.8 * np.sin(2 * X[:, 3])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nX, y = buat(300)\nXt, yt = buat(3000)\naliran = np.random.RandomState(123)\nbebas = [roc_auc_score(yt, RandomForestClassifier(30, random_state=aliran, n_jobs=1).fit(X, y).predict_proba(Xt)[:, 1]) for _ in range(10)]\nkunci = [roc_auc_score(yt, RandomForestClassifier(30, random_state=7, n_jobs=1).fit(X, y).predict_proba(Xt)[:, 1]) for _ in range(10)]\nbeda = [roc_auc_score(yt, RandomForestClassifier(30, random_state=s, n_jobs=1).fit(X, y).predict_proba(Xt)[:, 1]) for s in range(10)]\nprint(\"aliran berjalan:    rentang\", round(max(bebas) - min(bebas), 4), \"simpangan baku\", round(float(np.std(bebas)), 4))\nprint(\"benih dikunci sama:  rentang\", round(max(kunci) - min(kunci), 4), \"simpangan baku\", round(float(np.std(kunci)), 4))\nprint(\"sepuluh benih berbeda: rentang\", round(max(beda) - min(beda), 4), \"simpangan baku\", round(float(np.std(beda)), 4))"
+          },
+          {
+            "type": "text",
+            "source": "Kode menghitung hash sha dua lima enam dari byte matriks seribu baris, lalu membandingkan lima versi: data asli, satu nilai diubah sebesar satu per satu miliar, satu baris dibuang, tipe angka diubah ke float tiga puluh dua, dan salinan data asli. Terakhir urutan baris diacak."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nimport hashlib\nprint(\"sidik jari data memakai hash, tiga versi data dengan perbedaan kecil, delapan karakter pertama hash dan jumlah baris\")\ndef sidik(A):\n    return hashlib.sha256(np.ascontiguousarray(A).tobytes()).hexdigest()[:8]\nr = np.random.default_rng(0)\nA = r.normal(0, 1, (1000, 4))\nB = A.copy()\nB[500, 2] += 1e-9\nC = A[:-1]\nD = A.astype(np.float32)\nfor nama, M in ((\"data asli\", A), (\"satu nilai berubah sangat kecil\", B), (\"satu baris dibuang\", C), (\"tipe angka diubah\", D), (\"data asli diulang\", A.copy())):\n    print(nama, sidik(M), len(M))\nprint(\"urutan baris diacak\", sidik(A[np.random.default_rng(1).permutation(1000)]))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat id run dari hash json konfigurasi dengan kunci diurutkan. Lima konfigurasi dibandingkan: asli, urutan kunci dibalik, benih diganti, nilai lima ditulis sebagai lima koma nol, dan jumlah pohon ditulis sebagai teks. Terakhir id tanpa pengurutan kunci untuk dua urutan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nimport hashlib\nimport json\nprint(\"id run dari hash konfigurasi, urutan kunci tidak boleh memengaruhi id tetapi nilai yang berbeda harus\")\ndef id_run(cfg):\n    return hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest()[:8]\na = {\"model\": \"rf\", \"n_pohon\": 100, \"daun\": 5, \"benih\": 1}\nb = {\"benih\": 1, \"daun\": 5, \"n_pohon\": 100, \"model\": \"rf\"}\nc = dict(a, benih=2)\nd = dict(a, daun=5.0)\ne = dict(a, n_pohon=\"100\")\nfor nama, cfg in ((\"asli\", a), (\"urutan kunci dibalik\", b), (\"benih diganti\", c), (\"daun lima sebagai desimal\", d), (\"jumlah pohon sebagai teks\", e)):\n    print(nama, id_run(cfg))\nprint(\"id tanpa sort_keys untuk dua urutan kunci\", hashlib.sha256(json.dumps(a).encode()).hexdigest()[:8], hashlib.sha256(json.dumps(b).encode()).hexdigest()[:8])"
+          },
+          {
+            "type": "text",
+            "source": "Kode menjalankan enam konfigurasi hutan acak dan menulis tiap run sebagai satu baris json ke berkas teks di memori. Baris dibaca kembali, diurutkan menurut AUC validasi, dan run terbaik menurut validasi dibandingkan dengan nilai uji."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nimport io\nimport json\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"enam konfigurasi hutan acak dicatat sebagai baris json pada satu berkas teks, lalu dibaca kembali untuk menyusun tabel dan memilih yang terbaik menurut validasi, nilai uji hanya dilaporkan\")\nr = np.random.default_rng(0)\ndef buat(n):\n    X = r.normal(0, 1, (n, 6))\n    z = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 0.8 * np.sin(2 * X[:, 3])\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nX, y = buat(400)\nXv, yv = buat(600)\nXt, yt = buat(3000)\nlog = io.StringIO()\nfor i, (leaf, mf) in enumerate([(1, 0.3), (1, 0.7), (5, 0.3), (5, 0.7), (20, 0.3), (20, 0.7)]):\n    m = RandomForestClassifier(40, min_samples_leaf=leaf, max_features=mf, random_state=0, n_jobs=1).fit(X, y)\n    log.write(json.dumps({\"run\": i, \"params\": {\"min_samples_leaf\": leaf, \"max_features\": mf}, \"val_auc\": round(roc_auc_score(yv, m.predict_proba(Xv)[:, 1]), 4), \"test_auc\": round(roc_auc_score(yt, m.predict_proba(Xt)[:, 1]), 4)}) + \"\\n\")\nbaris = [json.loads(t) for t in log.getvalue().splitlines()]\nprint(\"jumlah baris tercatat\", len(baris))\nfor b in sorted(baris, key=lambda b: -b[\"val_auc\"]):\n    print(b[\"run\"], b[\"params\"], b[\"val_auc\"], b[\"test_auc\"])\nterbaik = max(baris, key=lambda b: b[\"val_auc\"])\nprint(\"terbaik menurut validasi: run\", terbaik[\"run\"], \"uji\", terbaik[\"test_auc\"], \"uji tertinggi sebenarnya\", max(b[\"test_auc\"] for b in baris))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H5-04-2",
+      "title": "Membandingkan run dengan jujur: derau benih, ablasi, statistik data, dan uji berpasangan",
+      "estimated_minutes": 35,
+      "read_minutes": 10,
+      "objectives": [
+        "Memisahkan sumber acak pada pemisahan data dan pada model",
+        "Menyusun tabel ablasi dan menilai selisihnya terhadap derau",
+        "Mencatat statistik data agar perubahan metrik dapat dijelaskan",
+        "Membandingkan dua model pada lipatan yang sama dengan uji berpasangan"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Selisih yang tampak belum tentu nyata",
+          "read_minutes": 4,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Selisih yang tampak belum tentu nyata\n\nSetelah ada catatan, godaan berikutnya adalah membaca tabel run dan menyimpulkan bahwa angka yang lebih tinggi berarti model yang lebih baik. Selisih kecil bisa saja berasal dari derau. Perbandingan yang jujur selalu menanyakan dulu seberapa besar derau itu, lalu apakah selisihnya melebihi derau."
+            },
+            {
+              "type": "text",
+              "markdown": "## Dua sumber acak\n\nPada satu proyek ada setidaknya dua sumber keacakan. Pertama pemisahan data: butir mana yang masuk latih dan mana yang masuk uji. Kedua benih model: inisialisasi, bootstrap, urutan butir. Keduanya dapat dikunci, tetapi bila dikunci, kita tidak tahu seberapa besar masing masing mengguncang hasil. Mengukurnya perlu mengganti satu sumber sambil menahan yang lain."
+            },
+            {
+              "type": "code_example",
+              "filename": "sumber_acak.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.model_selection import train_test_split\nprint(\"tiga sumber acak pada satu proyek: pemisahan data, benih model, dan keduanya, simpangan baku AUC uji antar dua puluh pengulangan, dua ratus butir, dua model, dan selisih rata rata dua model\")\nprint(\"yang diganti | simpangan baku AUC hutan | simpangan baku selisih hutan dikurangi logistik\")\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(0)\nX = r.normal(0, 1, (400, 6))\nz = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 0.8 * np.sin(2 * X[:, 3])\ny = (r.random(400) < 1 / (1 + np.exp(-z))).astype(int)\ndef jalan(sp, sm):\n    Xa, Xb, ya, yb = train_test_split(X, y, test_size=0.5, random_state=sp, stratify=y)\n    a = roc_auc_score(yb, RandomForestClassifier(30, random_state=sm, n_jobs=1).fit(Xa, ya).predict_proba(Xb)[:, 1])\n    b = roc_auc_score(yb, LogisticRegression(max_iter=500).fit(Xa, ya).predict_proba(Xb)[:, 1])\n    return a, a - b\nfor nama, f in ((\"hanya pemisahan data\", lambda s: jalan(s, 0)), (\"hanya benih model\", lambda s: jalan(0, s)), (\"keduanya\", lambda s: jalan(s, s + 100))):\n    v = np.array([f(s) for s in range(20)])\n    print(nama, round(float(v[:, 0].std()), 4), round(float(v[:, 1].std()), 4))",
+              "expected_output_note": "tiga sumber acak pada satu proyek: pemisahan data, benih model, dan keduanya, simpangan baku AUC uji antar dua puluh pengulangan, dua ratus butir, dua model, dan selisih rata rata dua model\nyang diganti | simpangan baku AUC hutan | simpangan baku selisih hutan dikurangi logistik\nhanya pemisahan data 0.0178 0.0172\nhanya benih model 0.015 0.015\nkeduanya 0.02 0.0242",
+              "explanation": "Kode memakai empat ratus butir dibagi dua sama besar. Dua puluh pengulangan dijalankan dalam tiga cara: hanya pemisahan data yang diganti, hanya benih hutan acak yang diganti, dan keduanya. Dilaporkan simpangan baku AUC hutan acak dan simpangan baku selisih AUC hutan acak dikurangi regresi logistik."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca dua sumber acak\n\nSimpangan baku AUC hutan sekitar nol koma nol satu tujuh delapan bila hanya pemisahan diganti, sekitar nol koma nol satu lima bila hanya benih model diganti, dan sekitar nol koma nol dua bila keduanya diganti. Simpangan baku selisih terhadap regresi logistik adalah sekitar nol koma nol satu tujuh dua, nol koma nol satu lima, dan nol koma nol dua empat dua. Jadi kedua sumber sama sama penting, dan keduanya digabung memberi derau yang paling besar."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti dua sumber acak\n\nKedua sumber hampir sama besar pada simulasi ini. Mengunci benih model dan hanya mengganti pemisahan, atau sebaliknya, memberi gambaran derau yang terlalu kecil. Derau terbesar muncul ketika semuanya dibiarkan bebas, sekitar dua poin AUC pada satu simpangan baku selisih. Selisih kurang dari dua poin antar model pada satu pembagian data tidak dapat dibedakan dari derau."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ablasi\n\nAblasi adalah menghilangkan satu bagian sistem, misalnya satu kelompok fitur, lalu melihat seberapa jauh metrik turun. Tabel ablasi menjawab bagian mana yang benar benar berkontribusi. Agar adil, tiap baris tabel memakai lipatan yang sama, dan yang dilaporkan adalah selisih terhadap model penuh, bukan hanya nilai mutlak."
+            },
+            {
+              "type": "code_example",
+              "filename": "tabel_ablasi.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.model_selection import StratifiedKFold\nprint(\"tabel ablasi kelompok fitur dengan lima benih pemisahan, rata rata dan simpangan baku AUC, lalu apakah selisih terhadap model penuh lebih besar dari dua kali simpangan baku selisih\")\nr = np.random.default_rng(0)\nn = 600\nX = r.normal(0, 1, (n, 9))\nz = X[:, :3] @ np.array([1.0, 0.7, 0.5]) + 0.25 * X[:, 3:6].sum(1) + 0.0 * X[:, 6:].sum(1)\ny = (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nkel = {\"model penuh\": list(range(9)), \"tanpa kelompok kuat\": list(range(3, 9)), \"tanpa kelompok lemah\": [0, 1, 2, 6, 7, 8], \"tanpa kelompok derau\": list(range(6))}\nres = {k: [] for k in kel}\nfor s in range(5):\n    for tr, te in StratifiedKFold(5, shuffle=True, random_state=s).split(X, y):\n        for k, c in kel.items():\n            res[k].append(roc_auc_score(y[te], LogisticRegression(max_iter=500).fit(X[tr][:, c], y[tr]).predict_proba(X[te][:, c])[:, 1]))\npen = np.array(res[\"model penuh\"])\nprint(\"konfigurasi | rata rata AUC | selisih terhadap model penuh | simpangan baku selisih | selisih melampaui dua kali simpangan baku\")\nfor k, v in res.items():\n    d = np.array(v) - pen\n    print(k, round(float(np.mean(v)), 3), round(float(d.mean()), 4), round(float(d.std()), 4), bool(abs(d.mean()) > 2 * d.std()) if k != \"model penuh\" else \"-\")",
+              "expected_output_note": "tabel ablasi kelompok fitur dengan lima benih pemisahan, rata rata dan simpangan baku AUC, lalu apakah selisih terhadap model penuh lebih besar dari dua kali simpangan baku selisih\nkonfigurasi | rata rata AUC | selisih terhadap model penuh | simpangan baku selisih | selisih melampaui dua kali simpangan baku\nmodel penuh 0.775 0.0 0.0 -\ntanpa kelompok kuat 0.556 -0.2191 0.054 True\ntanpa kelompok lemah 0.758 -0.0166 0.0153 False\ntanpa kelompok derau 0.779 0.0043 0.0053 False",
+              "explanation": "Kode membangun data simulasi dengan sembilan fitur: tiga fitur kuat, tiga fitur lemah, dan tiga fitur derau. Empat konfigurasi dinilai pada lima kali validasi silang lima lipatan: model penuh, tanpa kelompok kuat, tanpa kelompok lemah, dan tanpa kelompok derau. Selisih tiap konfigurasi terhadap model penuh dibandingkan dengan dua kali simpangan baku selisih."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca tabel ablasi\n\nModel penuh memberi AUC sekitar nol koma tujuh tujuh lima. Tanpa kelompok kuat turun ke sekitar nol koma lima lima enam, selisih sekitar nol koma dua satu sembilan, jauh melampaui dua kali simpangan baku selisih. Tanpa kelompok lemah turun ke sekitar nol koma tujuh lima delapan, selisih sekitar nol koma nol satu enam enam, dan tidak melampaui dua kali simpangan baku sekitar nol koma nol satu lima tiga. Tanpa kelompok derau naik sedikit ke sekitar nol koma tujuh tujuh sembilan, selisih sekitar nol koma nol nol empat tiga, dan juga tidak melampaui derau."
+            }
+          ],
+          "quick_check": {
+            "question": "Pada simulasi, sumber acak mana yang paling besar menggeser hasil?",
+            "options": [
+              "Keduanya diganti sekaligus",
+              "Hanya benih model"
+            ],
+            "answer_index": 0,
+            "explanation": "Simpangan baku selisih sekitar nol koma nol dua empat dua pada keduanya diganti dan sekitar nol koma nol satu lima sampai nol koma nol satu tujuh pada yang lain.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Arti tabel ablasi",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Arti tabel ablasi\n\nKelompok kuat jelas penting. Kelompok derau tidak memberi apa apa, dan membuangnya tidak merugikan. Kelompok lemah adalah kasus yang sulit: pada simulasi ini ia memang membawa sinyal kecil karena saya yang membuatnya, tetapi selisihnya tidak melampaui batas dua kali simpangan baku. Aturan dua kali simpangan baku adalah patokan kasar yang cenderung melewatkan efek kecil, dan tidak berarti kelompok lemah tidak berguna."
+            },
+            {
+              "type": "text",
+              "markdown": "## Catatan tentang batas dua kali simpangan baku\n\nDua puluh lima nilai AUC dari lima kali lima lipatan tidak saling bebas karena data latih antar lipatan saling tumpang tindih, sehingga simpangan baku selisih cenderung terlalu kecil bila dianggap derau murni. Karena itu aturan ini hanya patokan kasar untuk menyaring selisih yang jelas kecil. Untuk keputusan penting, tambah benih dan ukur kembali."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mencatat statistik data\n\nMetrik tidak berubah hanya karena model berubah. Data juga berubah: proporsi positif bergeser, ada kolom yang kosong, rata rata fitur naik. Bila statistik data dicatat bersama metrik, perubahan metrik dapat dihubungkan dengan perubahan data dan tidak dikira sebagai kemajuan atau kemunduran model."
+            },
+            {
+              "type": "code_example",
+              "filename": "statistik_data.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import accuracy_score, roc_auc_score\nprint(\"model yang sama dinilai pada dua versi data yang proporsi positifnya berbeda, statistik data dicatat bersama metrik, rata rata sepuluh ulangan\")\nprint(\"versi data | proporsi positif | akurasi | AUC\")\nfor nama, b in ((\"versi A\", 0.0), (\"versi B\", -2.0), (\"versi C\", 2.0)):\n    res = []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(n, bb):\n            X = r.normal(0, 1, (n, 4))\n            return X, (r.random(n) < 1 / (1 + np.exp(-(X @ np.array([1.2, 0.8, 0.5, 0.0]) + bb)))).astype(int)\n        X, y = buat(3000, 0.0)\n        Xt, yt = buat(3000, b)\n        m = LogisticRegression(max_iter=500).fit(X, y)\n        res.append((yt.mean(), accuracy_score(yt, m.predict(Xt)), roc_auc_score(yt, m.predict_proba(Xt)[:, 1])))\n    print(nama, *[round(float(v), 3) for v in np.mean(res, axis=0)])",
+              "expected_output_note": "model yang sama dinilai pada dua versi data yang proporsi positifnya berbeda, statistik data dicatat bersama metrik, rata rata sepuluh ulangan\nversi data | proporsi positif | akurasi | AUC\nversi A 0.498 0.734 0.814\nversi B 0.194 0.644 0.821\nversi C 0.809 0.638 0.825",
+              "explanation": "Kode melatih satu regresi logistik pada data dengan proporsi positif sekitar setengah, lalu menilainya pada tiga versi data uji yang proporsi positifnya digeser lewat intersep. Dicatat proporsi positif, akurasi, dan AUC, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca statistik data\n\nPada versi A proporsi positif sekitar nol koma empat sembilan delapan, akurasi sekitar nol koma tujuh tiga empat, dan AUC sekitar nol koma delapan satu empat. Pada versi B proporsi positif turun ke sekitar nol koma satu sembilan empat, akurasi turun ke sekitar nol koma enam empat empat, dan AUC sekitar nol koma delapan dua satu. Pada versi C proporsi positif naik ke sekitar nol koma delapan nol sembilan, akurasi sekitar nol koma enam tiga delapan, dan AUC sekitar nol koma delapan dua lima."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti statistik data\n\nAkurasi turun sekitar sembilan sampai sepuluh poin pada dua versi yang proporsinya bergeser, sedangkan AUC bergerak kurang dari dua poin. Tanpa catatan proporsi positif, orang bisa mengira modelnya rusak. Dengan catatan, jelas bahwa data ujinya berbeda, dan akurasi yang memakai ambang tetap kemungkinan besar ikut terkena geseran itu, penjelasan yang masuk akal tetapi tidak diuji secara terpisah. Saya tidak menguji penjelasan rinci mengapa AUC bergerak pelan ke atas, jadi gerakan kecil itu tidak perlu ditafsirkan."
+            }
+          ],
+          "quick_check": {
+            "question": "Pada tabel ablasi, apa arti selisih yang tidak melampaui dua kali simpangan baku?",
+            "options": [
+              "Fitur pasti tidak berguna",
+              "Efeknya tidak jelas terpisah dari derau, bukan pasti nol"
+            ],
+            "answer_index": 1,
+            "explanation": "Kelompok lemah punya sinyal kecil yang tidak lolos patokan kasar.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Perbandingan berpasangan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Perbandingan berpasangan\n\nBila dua model dinilai pada lipatan yang sama, nilai lipatan yang mudah dan lipatan yang sulit memengaruhi keduanya dengan cara serupa. Uji berpasangan memakai selisih per lipatan, sehingga kesulitan lipatan saling meniadakan. Uji tidak berpasangan menganggap dua daftar nilai berasal dari kelompok berbeda dan mencampur variasi antar lipatan ke dalam derau."
+            },
+            {
+              "type": "code_example",
+              "filename": "uji_berpasangan.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom scipy import stats\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.model_selection import StratifiedKFold\nprint(\"dua model dengan selisih nyata kecil dinilai pada lipatan yang sama, uji berpasangan lawan uji tidak berpasangan pada AUC sepuluh lipatan, berapa sering selisih terdeteksi pada tingkat lima persen, empat puluh ulangan data\")\ndet = {\"uji berpasangan\": 0, \"uji tidak berpasangan\": 0}\nsel = []\nfor s in range(40):\n    r = np.random.default_rng(s)\n    X = r.normal(0, 1, (600, 6))\n    z = X[:, :3] @ np.array([1.0, 0.7, 0.5]) + 0.3 * X[:, 3]\n    y = (r.random(600) < 1 / (1 + np.exp(-z))).astype(int)\n    a, b = [], []\n    for tr, te in StratifiedKFold(10, shuffle=True, random_state=s).split(X, y):\n        a.append(roc_auc_score(y[te], LogisticRegression(max_iter=500).fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]))\n        c = [0, 1, 2]\n        b.append(roc_auc_score(y[te], LogisticRegression(max_iter=500).fit(X[tr][:, c], y[tr]).predict_proba(X[te][:, c])[:, 1]))\n    sel.append(np.mean(np.array(a) - np.array(b)))\n    det[\"uji berpasangan\"] += int(stats.ttest_rel(a, b).pvalue < 0.05)\n    det[\"uji tidak berpasangan\"] += int(stats.ttest_ind(a, b).pvalue < 0.05)\nprint(\"selisih rata rata AUC antar model\", round(float(np.mean(sel)), 4))\nfor k, v in det.items():\n    print(k, round(v / 40, 3))",
+              "expected_output_note": "dua model dengan selisih nyata kecil dinilai pada lipatan yang sama, uji berpasangan lawan uji tidak berpasangan pada AUC sepuluh lipatan, berapa sering selisih terdeteksi pada tingkat lima persen, empat puluh ulangan data\nselisih rata rata AUC antar model 0.005\nuji berpasangan 0.125\nuji tidak berpasangan 0.0",
+              "explanation": "Kode membandingkan regresi logistik dengan tiga fitur lawan tiga ditambah satu fitur lemah pada sepuluh lipatan yang sama. Dilakukan empat puluh ulangan data. Untuk tiap ulangan dihitung uji t berpasangan dan uji t tidak berpasangan, lalu dicatat berapa sering p kurang dari nol koma nol lima."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca uji berpasangan\n\nSelisih rata rata AUC antar kedua model sekitar nol koma nol nol lima, sangat kecil. Uji berpasangan mendeteksinya pada sekitar dua belas koma lima persen ulangan, yaitu lima dari empat puluh. Uji tidak berpasangan tidak mendeteksinya sama sekali, nol dari empat puluh. Angka dua belas koma lima persen adalah daya uji, bukan tingkat galat, karena selisihnya memang ada pada simulasi ini."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti uji berpasangan\n\nPada selisih sekecil ini kedua uji sama sama jarang mendeteksi, tetapi uji berpasangan jelas lebih peka karena membuang variasi antar lipatan. Tetap ingat bahwa lipatan validasi silang tidak bebas, sehingga nilai p dari uji ini cenderung terlalu optimistis. Pakai uji ini sebagai alat membandingkan kepekaan, bukan sebagai bukti kuat bahwa satu model lebih baik."
+            },
+            {
+              "type": "text",
+              "markdown": "## Cara menyajikan perbandingan\n\nSajikan perbandingan sebagai rata rata dengan simpangan baku dari beberapa benih, bukan satu angka. Tulis jumlah benih dan cara pembagian data di bawah tabel. Pembaca yang melihat dua model dengan rata rata hampir sama dan simpangan baku besar akan paham bahwa pilihan di antaranya tidak penting, dan itu informasi yang berguna. Laporan yang hanya menampilkan satu angka terbaik menyembunyikan informasi ini."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kapan perlu lebih banyak ulangan\n\nTambah ulangan bila selisih berada di sekitar batas derau dan keputusannya mahal, misalnya mengganti model di produksi. Bila selisihnya jelas besar, seperti kelompok kuat pada tabel ablasi, lima ulangan sudah cukup. Biaya ulangan perlu seimbang dengan taruhan keputusan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dan dua puluh pengulangan atau empat puluh ulangan terlalu sedikit untuk mengukur simpangan baku dengan teliti. Tabel ablasi memakai satu pembagian peran fitur yang saya tentukan sendiri, dan hasil pada kelompok lemah tergantung pada kekuatan yang saya pilih. Angka dua belas koma lima persen dari empat puluh ulangan berarti lima kejadian, sehingga bergantung sekali pada benih."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang dijelaskan oleh statistik data pada contoh proporsi positif?",
+            "options": [
+              "Akurasi turun karena data uji bergeser, bukan karena model rusak",
+              "AUC naik banyak"
+            ],
+            "answer_index": 0,
+            "explanation": "Akurasi turun sekitar sembilan sampai sepuluh poin sedangkan AUC bergerak kurang dari dua poin.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-04-2-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `melampaui_derau(selisih, sd_seed, faktor=2)` yang mengembalikan benar bila nilai mutlak `selisih` lebih besar dari `faktor * sd_seed`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def melampaui_derau(selisih, sd_seed, faktor=2):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "melampaui_derau(0.01, 0.02)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert melampaui_derau(0.01, 0.02) is False"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "melampaui_derau(-0.05, 0.02)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert melampaui_derau(-0.05, 0.02) is True"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "melampaui_derau(0.04, 0.02)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert melampaui_derau(0.04, 0.02) is False"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "melampaui_derau(0.04, 0.02, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert melampaui_derau(0.04, 0.02, 1) is True"
+              }
+            ]
+          },
+          "hint": "Gunakan `abs` dan perbandingan tegas.",
+          "solution": "def melampaui_derau(selisih, sd_seed, faktor=2):\n    return abs(selisih) > faktor * sd_seed",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-04-2-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `seed_terbaik_menurut_val(val, uji)` yang memilih indeks dengan nilai `val` terbesar, dan bila ada nilai sama memilih indeks yang lebih awal, lalu mengembalikan nilai `uji` pada indeks itu.",
+          "note": "Kembalikan `None` bila `val` kosong.",
+          "filename": "solution.py",
+          "starter_code": "def seed_terbaik_menurut_val(val, uji):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "seed_terbaik_menurut_val([0.7, 0.8, 0.75], [0...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert seed_terbaik_menurut_val([0.7, 0.8, 0.75], [0.6, 0.5, 0.9]) == 0.5"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "seed_terbaik_menurut_val([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert seed_terbaik_menurut_val([], []) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "seed_terbaik_menurut_val([0.7, 0.7], [0.1, 0.2])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert seed_terbaik_menurut_val([0.7, 0.7], [0.1, 0.2]) == 0.1"
+              }
+            ]
+          },
+          "hint": "Telusuri indeks dan ganti hanya bila nilai baru lebih besar.",
+          "solution": "def seed_terbaik_menurut_val(val, uji):\n    if not val:\n        return None\n    i = 0\n    for k in range(1, len(val)):\n        if val[k] > val[i]:\n            i = k\n    return uji[i]",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-04-2-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `statistik_data(y, x)` yang mengembalikan kamus dengan kunci `n` berisi banyak butir, `positif` berisi proporsi label satu dibulatkan tiga desimal, dan `rata_x` berisi rata rata `x` dibulatkan tiga desimal.",
+          "note": "Kembalikan `None` bila `y` kosong.",
+          "filename": "solution.py",
+          "starter_code": "def statistik_data(y, x):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "statistik_data([1, 0, 0, 0], [1, 2, 3, 4])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert statistik_data([1, 0, 0, 0], [1, 2, 3, 4]) == {\"n\": 4, \"positif\": 0.25, \"rata_x\": 2.5}"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "statistik_data([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert statistik_data([], []) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "statistik_data([1, 1], [0.5, 1.5])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert statistik_data([1, 1], [0.5, 1.5]) == {\"n\": 2, \"positif\": 1.0, \"rata_x\": 1.0}"
+              }
+            ]
+          },
+          "hint": "Proporsi positif adalah jumlah label dibagi banyak butir.",
+          "solution": "def statistik_data(y, x):\n    if not y:\n        return None\n    return {\"n\": len(y), \"positif\": round(sum(y) / len(y), 3), \"rata_x\": round(sum(x) / len(x), 3)}",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-04-2-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `selisih_berpasangan(a, b)` yang menghitung selisih per pasangan `a - b`, lalu mengembalikan pasangan rata rata selisih dan galat baku rata rata, yaitu simpangan baku sampel selisih (pembagi `n - 1`) dibagi akar `n`.",
+          "note": "Bulatkan keduanya empat desimal. Kembalikan `None` bila kurang dari dua pasangan.",
+          "filename": "solution.py",
+          "starter_code": "def selisih_berpasangan(a, b):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "selisih_berpasangan([0.8, 0.7, 0.9], [0.7, 0....",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_berpasangan([0.8, 0.7, 0.9], [0.7, 0.6, 0.8]) == (0.1, 0.0)"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "selisih_berpasangan([1], [0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_berpasangan([1], [0]) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "selisih_berpasangan([3, 5], [1, 1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_berpasangan([3, 5], [1, 1]) == (3.0, 1.0)"
+              }
+            ]
+          },
+          "hint": "Simpangan baku sampel memakai pembagi `n - 1`.",
+          "solution": "def selisih_berpasangan(a, b):\n    n = len(a)\n    if n < 2:\n        return None\n    d = [x - y for x, y in zip(a, b)]\n    m = sum(d) / n\n    sd = (sum((v - m) ** 2 for v in d) / (n - 1)) ** 0.5\n    return (round(m, 4), round(sd / n ** 0.5, 4))",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Pada simulasi, sumber acak mana yang paling besar menggeser hasil?",
+          "code": null,
+          "options": [
+            {
+              "label": "Keduanya diganti sekaligus",
+              "description": ""
+            },
+            {
+              "label": "Hanya benih model",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada",
+              "description": ""
+            },
+            {
+              "label": "Hanya pemisahan data",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat tiga baris.",
+          "explanation": "Simpangan baku selisih sekitar nol koma nol dua empat dua pada keduanya diganti dan sekitar nol koma nol satu lima sampai nol koma nol satu tujuh pada yang lain."
+        },
+        {
+          "q": "Pada tabel ablasi, apa arti selisih yang tidak melampaui dua kali simpangan baku?",
+          "code": null,
+          "options": [
+            {
+              "label": "Efeknya tidak jelas terpisah dari derau, bukan pasti nol",
+              "description": ""
+            },
+            {
+              "label": "Fitur pasti tidak berguna",
+              "description": ""
+            },
+            {
+              "label": "Model rusak",
+              "description": ""
+            },
+            {
+              "label": "Data bocor",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Patokan kasar.",
+          "explanation": "Kelompok lemah punya sinyal kecil yang tidak lolos patokan kasar."
+        },
+        {
+          "q": "Apa yang dijelaskan oleh statistik data pada contoh proporsi positif?",
+          "code": null,
+          "options": [
+            {
+              "label": "Akurasi turun karena data uji bergeser, bukan karena model rusak",
+              "description": ""
+            },
+            {
+              "label": "AUC naik banyak",
+              "description": ""
+            },
+            {
+              "label": "Model dilatih ulang",
+              "description": ""
+            },
+            {
+              "label": "Benih berubah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan akurasi dan AUC.",
+          "explanation": "Akurasi turun sekitar sembilan sampai sepuluh poin sedangkan AUC bergerak kurang dari dua poin."
+        },
+        {
+          "q": "Mengapa uji berpasangan lebih peka dari uji tidak berpasangan pada lipatan yang sama?",
+          "code": null,
+          "options": [
+            {
+              "label": "Ia membuang variasi antar lipatan lewat selisih per lipatan",
+              "description": ""
+            },
+            {
+              "label": "Ia memakai lebih banyak data",
+              "description": ""
+            },
+            {
+              "label": "Ia mengubah metrik",
+              "description": ""
+            },
+            {
+              "label": "Ia mengurangi jumlah lipatan",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Selisih per lipatan.",
+          "explanation": "Kesulitan lipatan memengaruhi kedua model dengan cara serupa dan saling meniadakan."
+        },
+        {
+          "q": "Berapa kali uji berpasangan mendeteksi selisih pada empat puluh ulangan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar lima kali, dua belas koma lima persen",
+              "description": ""
+            },
+            {
+              "label": "Hampir selalu",
+              "description": ""
+            },
+            {
+              "label": "Tidak pernah",
+              "description": ""
+            },
+            {
+              "label": "Dua puluh kali",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat dua angka.",
+          "explanation": "Uji tidak berpasangan tidak mendeteksi sama sekali."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menyimpulkan model lebih baik dari selisih satu pembagian data. Lebih baik: Ulangi dengan banyak benih dan pembagian, lalu bandingkan selisih dengan derau.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menyimpulkan model lebih baik dari selisih satu pembagian data.",
+          "fix": "Ulangi dengan banyak benih dan pembagian, lalu bandingkan selisih dengan derau."
+        },
+        {
+          "mistake": "Menyajikan tabel ablasi hanya dengan nilai mutlak.",
+          "fix": "Sajikan selisih terhadap model penuh bersama simpangan baku selisih."
+        },
+        {
+          "mistake": "Membandingkan metrik tanpa mencatat statistik data.",
+          "fix": "Catat proporsi positif dan ringkasan fitur agar perubahan metrik dapat dijelaskan."
+        }
+      ],
+      "summary": [
+        "Selisih metrik harus dibandingkan dengan derau yang diukur dari banyak benih.",
+        "Tabel ablasi melaporkan selisih terhadap model penuh.",
+        "Statistik data dicatat agar perubahan metrik dapat dijelaskan.",
+        "Uji berpasangan memakai selisih per lipatan dan lebih peka pada lipatan yang sama."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Membandingkan run dengan jujur: derau benih, ablasi, statistik data, dan uji berpasangan"
+          },
+          {
+            "type": "text",
+            "source": "Kode memakai empat ratus butir dibagi dua sama besar. Dua puluh pengulangan dijalankan dalam tiga cara: hanya pemisahan data yang diganti, hanya benih hutan acak yang diganti, dan keduanya. Dilaporkan simpangan baku AUC hutan acak dan simpangan baku selisih AUC hutan acak dikurangi regresi logistik."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.model_selection import train_test_split\nprint(\"tiga sumber acak pada satu proyek: pemisahan data, benih model, dan keduanya, simpangan baku AUC uji antar dua puluh pengulangan, dua ratus butir, dua model, dan selisih rata rata dua model\")\nprint(\"yang diganti | simpangan baku AUC hutan | simpangan baku selisih hutan dikurangi logistik\")\nfrom sklearn.linear_model import LogisticRegression\nr = np.random.default_rng(0)\nX = r.normal(0, 1, (400, 6))\nz = X[:, :3] @ np.array([1.2, 0.8, 0.5]) + 0.8 * np.sin(2 * X[:, 3])\ny = (r.random(400) < 1 / (1 + np.exp(-z))).astype(int)\ndef jalan(sp, sm):\n    Xa, Xb, ya, yb = train_test_split(X, y, test_size=0.5, random_state=sp, stratify=y)\n    a = roc_auc_score(yb, RandomForestClassifier(30, random_state=sm, n_jobs=1).fit(Xa, ya).predict_proba(Xb)[:, 1])\n    b = roc_auc_score(yb, LogisticRegression(max_iter=500).fit(Xa, ya).predict_proba(Xb)[:, 1])\n    return a, a - b\nfor nama, f in ((\"hanya pemisahan data\", lambda s: jalan(s, 0)), (\"hanya benih model\", lambda s: jalan(0, s)), (\"keduanya\", lambda s: jalan(s, s + 100))):\n    v = np.array([f(s) for s in range(20)])\n    print(nama, round(float(v[:, 0].std()), 4), round(float(v[:, 1].std()), 4))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membangun data simulasi dengan sembilan fitur: tiga fitur kuat, tiga fitur lemah, dan tiga fitur derau. Empat konfigurasi dinilai pada lima kali validasi silang lima lipatan: model penuh, tanpa kelompok kuat, tanpa kelompok lemah, dan tanpa kelompok derau. Selisih tiap konfigurasi terhadap model penuh dibandingkan dengan dua kali simpangan baku selisih."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.model_selection import StratifiedKFold\nprint(\"tabel ablasi kelompok fitur dengan lima benih pemisahan, rata rata dan simpangan baku AUC, lalu apakah selisih terhadap model penuh lebih besar dari dua kali simpangan baku selisih\")\nr = np.random.default_rng(0)\nn = 600\nX = r.normal(0, 1, (n, 9))\nz = X[:, :3] @ np.array([1.0, 0.7, 0.5]) + 0.25 * X[:, 3:6].sum(1) + 0.0 * X[:, 6:].sum(1)\ny = (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nkel = {\"model penuh\": list(range(9)), \"tanpa kelompok kuat\": list(range(3, 9)), \"tanpa kelompok lemah\": [0, 1, 2, 6, 7, 8], \"tanpa kelompok derau\": list(range(6))}\nres = {k: [] for k in kel}\nfor s in range(5):\n    for tr, te in StratifiedKFold(5, shuffle=True, random_state=s).split(X, y):\n        for k, c in kel.items():\n            res[k].append(roc_auc_score(y[te], LogisticRegression(max_iter=500).fit(X[tr][:, c], y[tr]).predict_proba(X[te][:, c])[:, 1]))\npen = np.array(res[\"model penuh\"])\nprint(\"konfigurasi | rata rata AUC | selisih terhadap model penuh | simpangan baku selisih | selisih melampaui dua kali simpangan baku\")\nfor k, v in res.items():\n    d = np.array(v) - pen\n    print(k, round(float(np.mean(v)), 3), round(float(d.mean()), 4), round(float(d.std()), 4), bool(abs(d.mean()) > 2 * d.std()) if k != \"model penuh\" else \"-\")"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih satu regresi logistik pada data dengan proporsi positif sekitar setengah, lalu menilainya pada tiga versi data uji yang proporsi positifnya digeser lewat intersep. Dicatat proporsi positif, akurasi, dan AUC, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import accuracy_score, roc_auc_score\nprint(\"model yang sama dinilai pada dua versi data yang proporsi positifnya berbeda, statistik data dicatat bersama metrik, rata rata sepuluh ulangan\")\nprint(\"versi data | proporsi positif | akurasi | AUC\")\nfor nama, b in ((\"versi A\", 0.0), (\"versi B\", -2.0), (\"versi C\", 2.0)):\n    res = []\n    for s in range(10):\n        r = np.random.default_rng(s)\n        def buat(n, bb):\n            X = r.normal(0, 1, (n, 4))\n            return X, (r.random(n) < 1 / (1 + np.exp(-(X @ np.array([1.2, 0.8, 0.5, 0.0]) + bb)))).astype(int)\n        X, y = buat(3000, 0.0)\n        Xt, yt = buat(3000, b)\n        m = LogisticRegression(max_iter=500).fit(X, y)\n        res.append((yt.mean(), accuracy_score(yt, m.predict(Xt)), roc_auc_score(yt, m.predict_proba(Xt)[:, 1])))\n    print(nama, *[round(float(v), 3) for v in np.mean(res, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode membandingkan regresi logistik dengan tiga fitur lawan tiga ditambah satu fitur lemah pada sepuluh lipatan yang sama. Dilakukan empat puluh ulangan data. Untuk tiap ulangan dihitung uji t berpasangan dan uji t tidak berpasangan, lalu dicatat berapa sering p kurang dari nol koma nol lima."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom scipy import stats\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.model_selection import StratifiedKFold\nprint(\"dua model dengan selisih nyata kecil dinilai pada lipatan yang sama, uji berpasangan lawan uji tidak berpasangan pada AUC sepuluh lipatan, berapa sering selisih terdeteksi pada tingkat lima persen, empat puluh ulangan data\")\ndet = {\"uji berpasangan\": 0, \"uji tidak berpasangan\": 0}\nsel = []\nfor s in range(40):\n    r = np.random.default_rng(s)\n    X = r.normal(0, 1, (600, 6))\n    z = X[:, :3] @ np.array([1.0, 0.7, 0.5]) + 0.3 * X[:, 3]\n    y = (r.random(600) < 1 / (1 + np.exp(-z))).astype(int)\n    a, b = [], []\n    for tr, te in StratifiedKFold(10, shuffle=True, random_state=s).split(X, y):\n        a.append(roc_auc_score(y[te], LogisticRegression(max_iter=500).fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]))\n        c = [0, 1, 2]\n        b.append(roc_auc_score(y[te], LogisticRegression(max_iter=500).fit(X[tr][:, c], y[tr]).predict_proba(X[te][:, c])[:, 1]))\n    sel.append(np.mean(np.array(a) - np.array(b)))\n    det[\"uji berpasangan\"] += int(stats.ttest_rel(a, b).pvalue < 0.05)\n    det[\"uji tidak berpasangan\"] += int(stats.ttest_ind(a, b).pvalue < 0.05)\nprint(\"selisih rata rata AUC antar model\", round(float(np.mean(sel)), 4))\nfor k, v in det.items():\n    print(k, round(v / 40, 3))"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H5-04-3",
+      "title": "Dari catatan ke laporan: putaran terbaik, benih terbaik, penyimpanan model, dan pengulangan dari log",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Mencatat kurva per iterasi dan memilih iterasi dengan validasi",
+        "Mengenali dan menghindari pelaporan benih terbaik",
+        "Menyimpan dan memuat parameter model dalam format teks",
+        "Menguji apakah sebuah run dapat diulang dari catatannya"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Catatan juga mencakup perjalanan pelatihan",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Catatan juga mencakup perjalanan pelatihan\n\nSatu angka akhir tidak menceritakan bagaimana model sampai di sana. Untuk model yang dilatih bertahap seperti boosting dan jaringan saraf, catat skor validasi pada tiap iterasi. Kurva itu memberi tahu kapan model berhenti belajar dan kapan mulai menghafal, dan memungkinkan memilih iterasi dengan alasan yang dapat diperiksa."
+            },
+            {
+              "type": "code_example",
+              "filename": "kurva_iterasi.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"skor validasi dan uji dicatat tiap putaran boosting, dibandingkan memilih putaran terbaik menurut validasi dengan memakai putaran terakhir, rata rata sepuluh ulangan\")\nprint(\"cara memilih putaran | rata rata putaran terpilih | AUC uji\")\nres = {\"putaran terakhir\": [], \"putaran terbaik menurut validasi\": []}\nrb = []\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 6))\n        z = X[:, :3] @ np.array([1.0, 0.8, 0.6])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(300)\n    Xv, yv = buat(500)\n    Xt, yt = buat(3000)\n    m = GradientBoostingClassifier(n_estimators=150, learning_rate=0.2, max_depth=3, random_state=s).fit(X, y)\n    sv = [roc_auc_score(yv, p[:, 1]) for p in m.staged_predict_proba(Xv)]\n    st = [roc_auc_score(yt, p[:, 1]) for p in m.staged_predict_proba(Xt)]\n    k = int(np.argmax(sv))\n    res[\"putaran terakhir\"].append(st[-1])\n    res[\"putaran terbaik menurut validasi\"].append(st[k])\n    rb.append(k + 1)\nprint(\"putaran terakhir\", 150, round(float(np.mean(res[\"putaran terakhir\"])), 3))\nprint(\"putaran terbaik menurut validasi\", round(float(np.mean(rb)), 1), round(float(np.mean(res[\"putaran terbaik menurut validasi\"])), 3))",
+              "expected_output_note": "skor validasi dan uji dicatat tiap putaran boosting, dibandingkan memilih putaran terbaik menurut validasi dengan memakai putaran terakhir, rata rata sepuluh ulangan\ncara memilih putaran | rata rata putaran terpilih | AUC uji\nputaran terakhir 150 0.735\nputaran terbaik menurut validasi 14.9 0.756",
+              "explanation": "Kode melatih boosting seratus lima puluh putaran dengan laju belajar nol koma dua pada tiga ratus butir, mencatat AUC validasi dan uji pada tiap putaran, lalu membandingkan memakai putaran terakhir dengan memakai putaran terbaik menurut validasi. Rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca kurva iterasi\n\nMemakai putaran terakhir memberi AUC uji sekitar nol koma tujuh tiga lima. Memakai putaran terbaik menurut validasi memberi sekitar nol koma tujuh lima enam, dengan putaran terpilih rata rata sekitar empat belas koma sembilan. Selisihnya sekitar dua poin AUC, hanya dengan berhenti lebih awal."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti kurva iterasi\n\nDugaan yang masuk akal, tetapi tidak diuji, adalah bahwa laju belajar yang besar membuat model menghafal data latih dalam sekitar lima belas putaran, dan putaran sisanya tidak membantu bahkan merugikan. Catatan per putaran membuat ini terlihat, dan pemilihan putaran memakai data validasi, bukan data uji. Bila hanya skor akhir yang dicatat, kerugian ini tidak pernah terlihat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Godaan melaporkan benih terbaik\n\nSetelah beberapa benih dijalankan, mudah sekali melaporkan yang tertinggi. Skor tertinggi dari sepuluh percobaan hampir pasti di atas rata rata, bahkan bila semua percobaan identik secara statistik. Melaporkan skor terbaik tanpa menyebut sepuluh percobaan adalah bentuk memilih hasil yang menguntungkan."
+            },
+            {
+              "type": "code_example",
+              "filename": "benih_terbaik.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"sepuluh benih model pada data yang sama, melaporkan benih terbaik menurut data uji lawan rata rata semua benih lawan benih terbaik menurut validasi, dengan data uji baru yang tidak dipakai memilih, rata rata dua puluh ulangan data\")\nprint(\"cara melaporkan | AUC yang dilaporkan | AUC pada data segar\")\nrep = {\"benih terbaik menurut data uji\": [], \"rata rata sepuluh benih\": [], \"benih terbaik menurut validasi\": []}\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 6))\n        z = X[:, :3] @ np.array([1.0, 0.8, 0.5]) + 0.5 * np.sin(2 * X[:, 3])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(250)\n    Xv, yv = buat(250)\n    Xt, yt = buat(250)\n    Xf, yf = buat(5000)\n    ms = [RandomForestClassifier(20, random_state=k, n_jobs=1).fit(X, y) for k in range(10)]\n    sv = [roc_auc_score(yv, m.predict_proba(Xv)[:, 1]) for m in ms]\n    st = [roc_auc_score(yt, m.predict_proba(Xt)[:, 1]) for m in ms]\n    sf = [roc_auc_score(yf, m.predict_proba(Xf)[:, 1]) for m in ms]\n    i = int(np.argmax(st))\n    rep[\"benih terbaik menurut data uji\"].append((st[i], sf[i]))\n    rep[\"rata rata sepuluh benih\"].append((np.mean(st), np.mean(sf)))\n    j = int(np.argmax(sv))\n    rep[\"benih terbaik menurut validasi\"].append((st[j], sf[j]))\nfor k, v in rep.items():\n    print(k, *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "sepuluh benih model pada data yang sama, melaporkan benih terbaik menurut data uji lawan rata rata semua benih lawan benih terbaik menurut validasi, dengan data uji baru yang tidak dipakai memilih, rata rata dua puluh ulangan data\ncara melaporkan | AUC yang dilaporkan | AUC pada data segar\nbenih terbaik menurut data uji 0.748 0.732\nrata rata sepuluh benih 0.726 0.729\nbenih terbaik menurut validasi 0.73 0.729",
+              "explanation": "Kode melatih sepuluh hutan acak dengan benih berbeda pada data yang sama, lalu menilai tiga cara melaporkan: benih dengan AUC tertinggi pada data uji, rata rata sepuluh benih, dan benih terbaik menurut data validasi. Tiap angka yang dilaporkan dibandingkan dengan AUC pada lima ribu butir segar yang tidak dipakai memilih. Rata rata dua puluh ulangan data."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca laporan benih\n\nBenih terbaik menurut data uji dilaporkan sekitar nol koma tujuh empat delapan, tetapi pada data segar hanya sekitar nol koma tujuh tiga dua. Rata rata sepuluh benih dilaporkan sekitar nol koma tujuh dua enam dan pada data segar sekitar nol koma tujuh dua sembilan. Benih terbaik menurut validasi dilaporkan sekitar nol koma tujuh tiga dan pada data segar sekitar nol koma tujuh dua sembilan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti laporan benih\n\nMelaporkan benih terbaik menurut data uji melebih lebihkan sekitar satu koma enam poin. Dua cara jujur, rata rata benih dan benih terbaik menurut validasi, melaporkan angka yang dekat dengan kenyataan pada data segar. Perbedaan kualitas sebenarnya antar benih pada data segar kecil, sekitar nol koma nol nol tiga, jadi pilihan benih bukan tempat mencari perbaikan."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa untungnya mencatat skor validasi tiap iterasi?",
+            "options": [
+              "Iterasi terbaik dapat dipilih dengan validasi, bukan iterasi akhir",
+              "Pelatihan lebih cepat"
+            ],
+            "answer_index": 0,
+            "explanation": "Putaran terbaik memberi AUC sekitar nol koma tujuh lima enam lawan sekitar nol koma tujuh tiga lima untuk putaran terakhir.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Menyimpan model sebagai teks",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Menyimpan model sebagai teks\n\nModel perlu disimpan agar hasil dapat dipakai ulang. Untuk model sederhana seperti regresi logistik, cukup simpan koefisien dan bias sebagai json, yang dapat dibaca manusia, dapat dibandingkan dengan perubahan versi, dan tidak berisiko seperti format biner yang menjalankan kode saat dimuat. Untuk model besar ada format khusus, tetapi prinsipnya sama: simpan semua angka yang menentukan prediksi."
+            },
+            {
+              "type": "code_example",
+              "filename": "simpan_koefisien.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nimport json\nfrom sklearn.linear_model import LogisticRegression\nprint(\"koefisien regresi logistik disimpan sebagai teks json tanpa pickle lalu dimuat kembali, selisih prediksi terbesar untuk penyimpanan penuh dan untuk koefisien yang dibulatkan\")\nr = np.random.default_rng(0)\nX = r.normal(0, 1, (2000, 5))\ny = (r.random(2000) < 1 / (1 + np.exp(-(X @ np.array([1.2, 0.8, 0.5, 0.2, 0.0]))))).astype(int)\nm = LogisticRegression(max_iter=1000).fit(X, y)\np0 = m.predict_proba(X)[:, 1]\ndef muat(teks):\n    d = json.loads(teks)\n    w, b = np.array(d[\"koef\"]), d[\"bias\"]\n    return 1 / (1 + np.exp(-(X @ w + b)))\npenuh = json.dumps({\"koef\": m.coef_[0].tolist(), \"bias\": float(m.intercept_[0])})\nbulat = json.dumps({\"koef\": [round(v, 2) for v in m.coef_[0]], \"bias\": round(float(m.intercept_[0]), 2)})\nprint(\"ukuran teks penuh\", len(penuh), \"ukuran teks dibulatkan\", len(bulat))\nprint(\"selisih prediksi terbesar, penyimpanan penuh\", float(np.abs(muat(penuh) - p0).max()))\nprint(\"selisih prediksi terbesar, dibulatkan dua desimal\", round(float(np.abs(muat(bulat) - p0).max()), 4))\nprint(\"porsi keputusan pada ambang setengah yang berubah setelah pembulatan\", round(float(np.mean((muat(bulat) > 0.5) != (p0 > 0.5))), 4))",
+              "expected_output_note": "koefisien regresi logistik disimpan sebagai teks json tanpa pickle lalu dimuat kembali, selisih prediksi terbesar untuk penyimpanan penuh dan untuk koefisien yang dibulatkan\nukuran teks penuh 141 ukuran teks dibulatkan 55\nselisih prediksi terbesar, penyimpanan penuh 2.220446049250313e-16\nselisih prediksi terbesar, dibulatkan dua desimal 0.0054\nporsi keputusan pada ambang setengah yang berubah setelah pembulatan 0.0015",
+              "explanation": "Kode melatih regresi logistik pada dua ribu butir, menyimpan koefisien dan bias sebagai teks json penuh dan sebagai teks yang dibulatkan dua desimal, lalu memuat keduanya kembali dan membandingkan prediksi dengan model asli."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca penyimpanan koefisien\n\nTeks penuh panjangnya sekitar seratus empat puluh satu karakter dan memuat ulang prediksi yang identik sampai ketelitian bilangan desimal komputer, selisih terbesar sekitar nol. Teks yang dibulatkan panjangnya sekitar lima puluh lima karakter, selisih prediksi terbesar sekitar nol koma nol nol lima empat, dan porsi keputusan pada ambang setengah yang berubah sekitar nol koma nol nol satu lima, yaitu tiga dari dua ribu butir."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti penyimpanan koefisien\n\nPembulatan membuat catatan lebih singkat tetapi tidak identik. Selisih kecil itu mungkin tidak penting untuk laporan, namun penting bila hasil harus persis sama untuk audit. Putuskan sejak awal apakah catatan dipakai untuk membaca atau untuk memulihkan model, dan simpan penuh bila yang kedua. Alat pelacak eksperimen seperti MLflow dan Weights and Biases melakukan penyimpanan seperti ini dan menambah antarmuka untuk mencari, tetapi tidak menggantikan kebiasaan memikirkan apa yang perlu dicatat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pengulangan dari catatan\n\nUjian terakhir pencatatan adalah mengulang. Ambil catatan satu run, jalankan ulang hanya dari isinya, dan lihat apakah metrik cocok. Bila tidak cocok, ada yang belum dicatat. Ujian ini jarang dilakukan sampai ada kebutuhan mendesak, padahal kekurangan catatan paling murah ditemukan sebelum kebutuhan itu datang."
+            },
+            {
+              "type": "code_example",
+              "filename": "ulang_dari_log.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.neighbors import KNeighborsClassifier\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.preprocessing import StandardScaler\nprint(\"hasil dilaporkan dari log yang lupa mencatat langkah standardisasi, mengulang dari log memberi hasil berbeda, tetangga terdekat, rata rata sepuluh ulangan\")\nprint(\"pengulangan | AUC uji\")\nres = {\"asli, dengan standardisasi\": [], \"diulang dari log tanpa langkah standardisasi\": [], \"diulang lengkap dari log yang benar\": []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 5)) * np.array([1, 1, 1, 100, 100])\n        z = (X[:, :3] / 1) @ np.array([1.2, 0.8, 0.5]) + 0.0 * X[:, 3]\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(500)\n    Xt, yt = buat(3000)\n    sc = StandardScaler().fit(X)\n    asli = roc_auc_score(yt, KNeighborsClassifier(25).fit(sc.transform(X), y).predict_proba(sc.transform(Xt))[:, 1])\n    tanpa = roc_auc_score(yt, KNeighborsClassifier(25).fit(X, y).predict_proba(Xt)[:, 1])\n    lengkap = roc_auc_score(yt, KNeighborsClassifier(25).fit(StandardScaler().fit(X).transform(X), y).predict_proba(StandardScaler().fit(X).transform(Xt))[:, 1])\n    res[\"asli, dengan standardisasi\"].append(asli)\n    res[\"diulang dari log tanpa langkah standardisasi\"].append(tanpa)\n    res[\"diulang lengkap dari log yang benar\"].append(lengkap)\nfor k, v in res.items():\n    print(k, round(float(np.mean(v)), 3))",
+              "expected_output_note": "hasil dilaporkan dari log yang lupa mencatat langkah standardisasi, mengulang dari log memberi hasil berbeda, tetangga terdekat, rata rata sepuluh ulangan\npengulangan | AUC uji\nasli, dengan standardisasi 0.784\ndiulang dari log tanpa langkah standardisasi 0.502\ndiulang lengkap dari log yang benar 0.784",
+              "explanation": "Kode membuat data dengan tiga fitur informatif berskala satu dan dua fitur derau berskala seratus, lalu melatih tetangga terdekat dengan dua puluh lima tetangga. Dibandingkan tiga hasil: model asli dengan standardisasi, pengulangan dari log yang lupa mencatat standardisasi, dan pengulangan dari log yang lengkap. Rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pengulangan dari log\n\nModel asli memberi AUC uji sekitar nol koma tujuh delapan empat. Pengulangan dari log yang lengkap memberi angka yang sama persis. Pengulangan dari log yang tidak mencatat langkah standardisasi memberi sekitar nol koma lima nol dua, hampir setara tebakan acak."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa melaporkan benih terbaik menurut data uji menyesatkan?",
+            "options": [
+              "Benih tidak berpengaruh",
+              "Skor tertinggi dari banyak percobaan condong di atas kenyataan"
+            ],
+            "answer_index": 1,
+            "explanation": "Skor dilaporkan sekitar nol koma tujuh empat delapan tetapi hanya sekitar nol koma tujuh tiga dua pada data segar.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Arti pengulangan dari log",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Arti pengulangan dari log\n\nLangkah praproses yang tidak dicatat dapat mengubah hasil secara drastis. Contoh ini memakai skala fitur yang ekstrem dan model berbasis jarak, sehingga dampaknya besar. Pada model pohon, dampak lupa standardisasi hampir tidak ada, tetapi lupa mencatat cara menangani nilai kosong atau cara membagi data bisa sama merusaknya. Daftar yang wajib ada pada log perlu diperiksa mesin, bukan diandalkan pada ingatan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Daftar periksa log\n\nLog yang layak memuat benih, versi atau hash data, langkah praproses beserta parameternya, jenis model beserta parameternya, versi pustaka, dan metrik dengan data yang dipakai menghitungnya. Fungsi yang memeriksa daftar ini sebelum run disimpan mencegah catatan yang cacat. Menolak menyimpan run yang tidak lengkap lebih baik daripada menyimpannya lalu menemukan kekurangannya sebulan kemudian."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mencatat data uji dengan hati hati\n\nData uji sebaiknya dipakai sedikit mungkin kali. Setiap kali nilai uji dilihat dan memengaruhi keputusan, data uji berubah menjadi data validasi tanpa kita sadari. Catat kapan nilai uji dihitung, dan batasi pada keputusan akhir. Catatan yang menunjukkan nilai uji dihitung pada dua puluh run adalah tanda peringatan bahwa laporan akhir mungkin terlalu optimistis."
+            },
+            {
+              "type": "text",
+              "markdown": "## Catatan untuk kerja tim\n\nPada kerja tim catatan menjadi bahasa bersama. Orang yang tidak ikut menjalankan percobaan dapat membaca tabel run dan bertanya mengapa satu konfigurasi dipilih. Pastikan catatan dapat dicari menurut id, menurut data, dan menurut metrik, dan simpan di tempat yang sama dengan kode supaya versi kode dapat dilacak dari run. Pemilik catatan perlu jelas, karena catatan tanpa pemilik cepat usang."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menyimpan lingkungan\n\nHasil yang sama persis tidak dijamin walau kode, data, dan benih sama, bila versi pustaka berbeda. Algoritma dapat berubah antar versi, begitu pula nilai bawaan parameter. Catat versi pustaka utama seperti numpy dan sklearn bersama setiap run, atau simpan berkas kebutuhan lengkap. Bila hasil berbeda setelah pembaruan pustaka, catatan versi memberi petunjuk pertama."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ukuran catatan yang wajar\n\nCatatan tidak perlu menyimpan semua prediksi. Cukup simpan hash data, parameter, metrik ringkas, dan lokasi artefak besar bila ada. Catatan yang terlalu berat membuat orang malas menulisnya, sedangkan catatan yang terlalu ringan tidak cukup untuk mengulang. Mulailah dengan lima kelompok tadi dan tambah bila ada run yang ternyata tidak dapat diulang."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dan angka adalah rata rata sepuluh sampai dua puluh ulangan. Contoh tetangga terdekat memakai skala yang saya buat ekstrem untuk membuat efeknya terlihat. Selisih dua poin pada kurva iterasi berlaku untuk laju belajar yang besar yang saya pilih, dan pada laju belajar kecil selisihnya akan berbeda. Contoh benih memakai data kecil dua ratus lima puluh butir, sehingga selisih benih terbaik lebih besar dari pada data besar."
+            }
+          ],
+          "quick_check": {
+            "question": "Cara melaporkan mana yang dekat dengan kenyataan pada data segar?",
+            "options": [
+              "Rata rata benih atau benih terbaik menurut validasi",
+              "Benih terbaik menurut data uji"
+            ],
+            "answer_index": 0,
+            "explanation": "Keduanya sekitar nol koma tujuh dua sampai nol koma tujuh tiga dan cocok dengan data segar.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-04-3-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `iterasi_terbaik(skor_val)` yang mengembalikan nomor iterasi dengan skor validasi tertinggi, dihitung mulai dari satu.",
+          "note": "Bila ada skor sama, pilih iterasi lebih awal. Kembalikan `None` bila daftar kosong.",
+          "filename": "solution.py",
+          "starter_code": "def iterasi_terbaik(skor_val):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "iterasi_terbaik([0.5, 0.7, 0.6])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert iterasi_terbaik([0.5, 0.7, 0.6]) == 2"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "iterasi_terbaik([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert iterasi_terbaik([]) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "iterasi_terbaik([0.9, 0.8, 0.9])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert iterasi_terbaik([0.9, 0.8, 0.9]) == 1"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "iterasi_terbaik([0.1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert iterasi_terbaik([0.1]) == 1"
+              }
+            ]
+          },
+          "hint": "Ganti kandidat hanya bila skor baru lebih besar, lalu tambah satu pada indeks.",
+          "solution": "def iterasi_terbaik(skor_val):\n    if not skor_val:\n        return None\n    i = 0\n    for k in range(1, len(skor_val)):\n        if skor_val[k] > skor_val[i]:\n            i = k\n    return i + 1",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-04-3-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `muat_koef(teks)` yang membaca teks json berisi kunci `koef` dan `bias` dan mengembalikan pasangan berisi daftar koefisien dan bias.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def muat_koef(teks):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "muat_koef('{\"koef\": [1.5, -2], \"bias\": 0.25}')",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert muat_koef('{\"koef\": [1.5, -2], \"bias\": 0.25}') == ([1.5, -2], 0.25)"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "muat_koef('{\"koef\": [], \"bias\": 0}')",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert muat_koef('{\"koef\": [], \"bias\": 0}') == ([], 0)"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "muat_koef('{\"bias\": 1, \"koef\": [3]}')",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert muat_koef('{\"bias\": 1, \"koef\": [3]}') == ([3], 1)"
+              }
+            ]
+          },
+          "hint": "Gunakan `json.loads` dan ambil dua kunci.",
+          "solution": "def muat_koef(teks):\n    import json\n    d = json.loads(teks)\n    return (d[\"koef\"], d[\"bias\"])",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-04-3-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `beda_konfigurasi(a, b)` yang mengembalikan daftar terurut kunci yang nilainya berbeda antara kamus `a` dan `b`, termasuk kunci yang hanya ada pada salah satunya.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def beda_konfigurasi(a, b):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "beda_konfigurasi({\"a\": 1, \"b\": 2}, {\"a\": 1, \"...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert beda_konfigurasi({\"a\": 1, \"b\": 2}, {\"a\": 1, \"b\": 3}) == [\"b\"]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "beda_konfigurasi({\"a\": 1}, {\"a\": 1})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert beda_konfigurasi({\"a\": 1}, {\"a\": 1}) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "beda_konfigurasi({\"a\": 1}, {\"a\": 1, \"c\": 0})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert beda_konfigurasi({\"a\": 1}, {\"a\": 1, \"c\": 0}) == [\"c\"]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "beda_konfigurasi({}, {})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert beda_konfigurasi({}, {}) == []"
+              }
+            ]
+          },
+          "hint": "Gabungkan himpunan kunci lalu bandingkan dengan nilai bawaan yang tidak mungkin muncul.",
+          "solution": "def beda_konfigurasi(a, b):\n    return sorted(k for k in set(a) | set(b) if a.get(k, \"<tidak ada>\") != b.get(k, \"<tidak ada>\"))",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-04-3-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `bisa_direproduksi(log_run, konfig_wajib)` yang mengembalikan benar bila semua nama pada daftar `konfig_wajib` ada sebagai kunci pada kamus `log_run[\"params\"]`.",
+          "note": "Bila `log_run` tidak punya kunci `params`, anggap kosong.",
+          "filename": "solution.py",
+          "starter_code": "def bisa_direproduksi(log_run, konfig_wajib):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bisa_direproduksi({\"params\": {\"benih\": 1, \"sk...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bisa_direproduksi({\"params\": {\"benih\": 1, \"skala\": \"ya\"}}, [\"benih\", \"skala\"]) is True"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bisa_direproduksi({\"params\": {\"benih\": 1}}, [...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bisa_direproduksi({\"params\": {\"benih\": 1}}, [\"benih\", \"skala\"]) is False"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bisa_direproduksi({}, [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bisa_direproduksi({}, []) is True"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "bisa_direproduksi({}, [\"benih\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bisa_direproduksi({}, [\"benih\"]) is False"
+              }
+            ]
+          },
+          "hint": "Gunakan `get` dengan kamus kosong sebagai bawaan lalu `all`.",
+          "solution": "def bisa_direproduksi(log_run, konfig_wajib):\n    p = log_run.get(\"params\", {})\n    return all(k in p for k in konfig_wajib)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa untungnya mencatat skor validasi tiap iterasi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Iterasi terbaik dapat dipilih dengan validasi, bukan iterasi akhir",
+              "description": ""
+            },
+            {
+              "label": "Pelatihan lebih cepat",
+              "description": ""
+            },
+            {
+              "label": "Data uji tidak diperlukan",
+              "description": ""
+            },
+            {
+              "label": "Model lebih kecil",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan dua angka.",
+          "explanation": "Putaran terbaik memberi AUC sekitar nol koma tujuh lima enam lawan sekitar nol koma tujuh tiga lima untuk putaran terakhir."
+        },
+        {
+          "q": "Mengapa melaporkan benih terbaik menurut data uji menyesatkan?",
+          "code": null,
+          "options": [
+            {
+              "label": "Skor tertinggi dari banyak percobaan condong di atas kenyataan",
+              "description": ""
+            },
+            {
+              "label": "Benih tidak berpengaruh",
+              "description": ""
+            },
+            {
+              "label": "Data uji terlalu kecil",
+              "description": ""
+            },
+            {
+              "label": "Benih terbaik selalu salah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan laporan dan data segar.",
+          "explanation": "Skor dilaporkan sekitar nol koma tujuh empat delapan tetapi hanya sekitar nol koma tujuh tiga dua pada data segar."
+        },
+        {
+          "q": "Cara melaporkan mana yang dekat dengan kenyataan pada data segar?",
+          "code": null,
+          "options": [
+            {
+              "label": "Rata rata benih atau benih terbaik menurut validasi",
+              "description": ""
+            },
+            {
+              "label": "Benih terbaik menurut data uji",
+              "description": ""
+            },
+            {
+              "label": "Benih terburuk",
+              "description": ""
+            },
+            {
+              "label": "Benih pertama saja",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Dua cara yang jujur.",
+          "explanation": "Keduanya sekitar nol koma tujuh dua sampai nol koma tujuh tiga dan cocok dengan data segar."
+        },
+        {
+          "q": "Apa risiko membulatkan koefisien saat menyimpan model?",
+          "code": null,
+          "options": [
+            {
+              "label": "Prediksi tidak persis sama dengan model asli",
+              "description": ""
+            },
+            {
+              "label": "Model tidak dapat dimuat",
+              "description": ""
+            },
+            {
+              "label": "Hash berubah menjadi sama",
+              "description": ""
+            },
+            {
+              "label": "Benih hilang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan dua penyimpanan.",
+          "explanation": "Selisih prediksi terbesar sekitar nol koma nol nol lima empat pada contoh."
+        },
+        {
+          "q": "Apa pelajaran dari pengulangan log yang lupa mencatat standardisasi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Langkah praproses yang tidak dicatat dapat menghancurkan pengulangan",
+              "description": ""
+            },
+            {
+              "label": "Standardisasi selalu menurunkan AUC",
+              "description": ""
+            },
+            {
+              "label": "Tetangga terdekat tidak dapat diulang",
+              "description": ""
+            },
+            {
+              "label": "Log tidak perlu diperiksa",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat tiga hasil.",
+          "explanation": "AUC sekitar nol koma lima nol dua lawan sekitar nol koma tujuh delapan empat pada model asli."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Hanya mencatat skor akhir model yang dilatih bertahap. Lebih baik: Catat skor validasi pada tiap iterasi dan pilih iterasi dengan validasi.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Hanya mencatat skor akhir model yang dilatih bertahap.",
+          "fix": "Catat skor validasi pada tiap iterasi dan pilih iterasi dengan validasi."
+        },
+        {
+          "mistake": "Melaporkan benih terbaik menurut data uji.",
+          "fix": "Laporkan rata rata benih dengan simpangan baku, atau pilih benih dengan validasi."
+        },
+        {
+          "mistake": "Menganggap run dapat diulang tanpa mengujinya.",
+          "fix": "Ulangi run dari catatannya dan bandingkan metrik, serta periksa kelengkapan log secara otomatis."
+        }
+      ],
+      "summary": [
+        "Catat skor per iterasi dan pilih iterasi dengan data validasi.",
+        "Laporkan rata rata benih, bukan benih terbaik menurut data uji.",
+        "Simpan parameter model sebagai teks penuh bila hasil harus persis sama.",
+        "Uji pengulangan dari log dan periksa kelengkapan log dengan kode."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Dari catatan ke laporan: putaran terbaik, benih terbaik, penyimpanan model, dan pengulangan dari log"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih boosting seratus lima puluh putaran dengan laju belajar nol koma dua pada tiga ratus butir, mencatat AUC validasi dan uji pada tiap putaran, lalu membandingkan memakai putaran terakhir dengan memakai putaran terbaik menurut validasi. Rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"skor validasi dan uji dicatat tiap putaran boosting, dibandingkan memilih putaran terbaik menurut validasi dengan memakai putaran terakhir, rata rata sepuluh ulangan\")\nprint(\"cara memilih putaran | rata rata putaran terpilih | AUC uji\")\nres = {\"putaran terakhir\": [], \"putaran terbaik menurut validasi\": []}\nrb = []\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 6))\n        z = X[:, :3] @ np.array([1.0, 0.8, 0.6])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(300)\n    Xv, yv = buat(500)\n    Xt, yt = buat(3000)\n    m = GradientBoostingClassifier(n_estimators=150, learning_rate=0.2, max_depth=3, random_state=s).fit(X, y)\n    sv = [roc_auc_score(yv, p[:, 1]) for p in m.staged_predict_proba(Xv)]\n    st = [roc_auc_score(yt, p[:, 1]) for p in m.staged_predict_proba(Xt)]\n    k = int(np.argmax(sv))\n    res[\"putaran terakhir\"].append(st[-1])\n    res[\"putaran terbaik menurut validasi\"].append(st[k])\n    rb.append(k + 1)\nprint(\"putaran terakhir\", 150, round(float(np.mean(res[\"putaran terakhir\"])), 3))\nprint(\"putaran terbaik menurut validasi\", round(float(np.mean(rb)), 1), round(float(np.mean(res[\"putaran terbaik menurut validasi\"])), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih sepuluh hutan acak dengan benih berbeda pada data yang sama, lalu menilai tiga cara melaporkan: benih dengan AUC tertinggi pada data uji, rata rata sepuluh benih, dan benih terbaik menurut data validasi. Tiap angka yang dilaporkan dibandingkan dengan AUC pada lima ribu butir segar yang tidak dipakai memilih. Rata rata dua puluh ulangan data."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import RandomForestClassifier\nfrom sklearn.metrics import roc_auc_score\nprint(\"sepuluh benih model pada data yang sama, melaporkan benih terbaik menurut data uji lawan rata rata semua benih lawan benih terbaik menurut validasi, dengan data uji baru yang tidak dipakai memilih, rata rata dua puluh ulangan data\")\nprint(\"cara melaporkan | AUC yang dilaporkan | AUC pada data segar\")\nrep = {\"benih terbaik menurut data uji\": [], \"rata rata sepuluh benih\": [], \"benih terbaik menurut validasi\": []}\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 6))\n        z = X[:, :3] @ np.array([1.0, 0.8, 0.5]) + 0.5 * np.sin(2 * X[:, 3])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(250)\n    Xv, yv = buat(250)\n    Xt, yt = buat(250)\n    Xf, yf = buat(5000)\n    ms = [RandomForestClassifier(20, random_state=k, n_jobs=1).fit(X, y) for k in range(10)]\n    sv = [roc_auc_score(yv, m.predict_proba(Xv)[:, 1]) for m in ms]\n    st = [roc_auc_score(yt, m.predict_proba(Xt)[:, 1]) for m in ms]\n    sf = [roc_auc_score(yf, m.predict_proba(Xf)[:, 1]) for m in ms]\n    i = int(np.argmax(st))\n    rep[\"benih terbaik menurut data uji\"].append((st[i], sf[i]))\n    rep[\"rata rata sepuluh benih\"].append((np.mean(st), np.mean(sf)))\n    j = int(np.argmax(sv))\n    rep[\"benih terbaik menurut validasi\"].append((st[j], sf[j]))\nfor k, v in rep.items():\n    print(k, *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik pada dua ribu butir, menyimpan koefisien dan bias sebagai teks json penuh dan sebagai teks yang dibulatkan dua desimal, lalu memuat keduanya kembali dan membandingkan prediksi dengan model asli."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nimport json\nfrom sklearn.linear_model import LogisticRegression\nprint(\"koefisien regresi logistik disimpan sebagai teks json tanpa pickle lalu dimuat kembali, selisih prediksi terbesar untuk penyimpanan penuh dan untuk koefisien yang dibulatkan\")\nr = np.random.default_rng(0)\nX = r.normal(0, 1, (2000, 5))\ny = (r.random(2000) < 1 / (1 + np.exp(-(X @ np.array([1.2, 0.8, 0.5, 0.2, 0.0]))))).astype(int)\nm = LogisticRegression(max_iter=1000).fit(X, y)\np0 = m.predict_proba(X)[:, 1]\ndef muat(teks):\n    d = json.loads(teks)\n    w, b = np.array(d[\"koef\"]), d[\"bias\"]\n    return 1 / (1 + np.exp(-(X @ w + b)))\npenuh = json.dumps({\"koef\": m.coef_[0].tolist(), \"bias\": float(m.intercept_[0])})\nbulat = json.dumps({\"koef\": [round(v, 2) for v in m.coef_[0]], \"bias\": round(float(m.intercept_[0]), 2)})\nprint(\"ukuran teks penuh\", len(penuh), \"ukuran teks dibulatkan\", len(bulat))\nprint(\"selisih prediksi terbesar, penyimpanan penuh\", float(np.abs(muat(penuh) - p0).max()))\nprint(\"selisih prediksi terbesar, dibulatkan dua desimal\", round(float(np.abs(muat(bulat) - p0).max()), 4))\nprint(\"porsi keputusan pada ambang setengah yang berubah setelah pembulatan\", round(float(np.mean((muat(bulat) > 0.5) != (p0 > 0.5))), 4))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat data dengan tiga fitur informatif berskala satu dan dua fitur derau berskala seratus, lalu melatih tetangga terdekat dengan dua puluh lima tetangga. Dibandingkan tiga hasil: model asli dengan standardisasi, pengulangan dari log yang lupa mencatat standardisasi, dan pengulangan dari log yang lengkap. Rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.neighbors import KNeighborsClassifier\nfrom sklearn.metrics import roc_auc_score\nfrom sklearn.preprocessing import StandardScaler\nprint(\"hasil dilaporkan dari log yang lupa mencatat langkah standardisasi, mengulang dari log memberi hasil berbeda, tetangga terdekat, rata rata sepuluh ulangan\")\nprint(\"pengulangan | AUC uji\")\nres = {\"asli, dengan standardisasi\": [], \"diulang dari log tanpa langkah standardisasi\": [], \"diulang lengkap dari log yang benar\": []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 5)) * np.array([1, 1, 1, 100, 100])\n        z = (X[:, :3] / 1) @ np.array([1.2, 0.8, 0.5]) + 0.0 * X[:, 3]\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(500)\n    Xt, yt = buat(3000)\n    sc = StandardScaler().fit(X)\n    asli = roc_auc_score(yt, KNeighborsClassifier(25).fit(sc.transform(X), y).predict_proba(sc.transform(Xt))[:, 1])\n    tanpa = roc_auc_score(yt, KNeighborsClassifier(25).fit(X, y).predict_proba(Xt)[:, 1])\n    lengkap = roc_auc_score(yt, KNeighborsClassifier(25).fit(StandardScaler().fit(X).transform(X), y).predict_proba(StandardScaler().fit(X).transform(Xt))[:, 1])\n    res[\"asli, dengan standardisasi\"].append(asli)\n    res[\"diulang dari log tanpa langkah standardisasi\"].append(tanpa)\n    res[\"diulang lengkap dari log yang benar\"].append(lengkap)\nfor k, v in res.items():\n    print(k, round(float(np.mean(v)), 3))"
+          }
+        ]
+      }
+    }
+  ],
+  "video": {
+    "needed": false,
+    "kind": "none",
+    "reason": "Isi modul berupa konsep dan kode yang cukup jelas dalam teks.",
+    "brief": []
+  },
+  "references": [
+    {
+      "book": "Designing Machine Learning Systems (Chip Huyen)",
+      "chapters": "bab 5"
+    }
+  ]
+}

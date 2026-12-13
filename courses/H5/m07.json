@@ -1,0 +1,1687 @@
+{
+  "schema_version": 2,
+  "course_id": "H5",
+  "module_no": 7,
+  "title": "Evaluasi berbasis slice",
+  "estimated_minutes": 105,
+  "learning_outcomes": [
+    "Menjelaskan mengapa metrik agregat menyembunyikan kegagalan slice dan menemukan slice dengan kotak kuantil dan pohon galat",
+    "Menguji slice dengan koreksi uji ganda dan memperbaikinya dengan interaksi, model terpisah, atau pembobotan",
+    "Memakai slice untuk memutuskan ambang, memantau nilai kosong, membandingkan versi, dan menilai batas yang dapat dicapai"
+  ],
+  "lesson_count": 3,
+  "exercise_count": 12,
+  "practice_preview": {
+    "lesson_id": "H5-07-1",
+    "exercise_id": "H5-07-1-ex4",
+    "level_label": "Tantangan",
+    "code_preview": "def bin_kuantil(nilai, k):\n    ..."
+  },
+  "lessons": [
+    {
+      "lesson_id": "H5-07-1",
+      "title": "Mengapa metrik agregat menipu: kelompok kecil, slice kebetulan, campuran uji, dan penemuan slice",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menjelaskan mengapa model yang baik secara agregat dapat gagal pada slice tertentu",
+        "Membedakan slice yang benar benar buruk dari slice yang tampak buruk karena kebetulan",
+        "Menjelaskan mengapa metrik agregat bergantung pada campuran data uji",
+        "Mencari slice bermasalah dengan membagi fitur menjadi kotak kuantil"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Apa itu slice",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Apa itu slice\n\nSlice adalah bagian dari data yang didefinisikan oleh aturan sederhana: kelompok pengguna, rentang nilai fitur, sumber data, atau kombinasinya. Evaluasi berbasis slice menghitung metrik pada tiap slice, bukan hanya pada seluruh data. Alasannya sederhana: rata rata dapat menyembunyikan bagian yang gagal total bila bagian itu kecil atau bila keberhasilan di bagian lain menutupinya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengapa agregat tidak cukup\n\nMetrik agregat adalah rata rata tertimbang dari metrik slice, dengan bobot sesuai proporsi data. Slice yang kecil hampir tidak memengaruhi rata rata, sehingga kegagalan penuh pada sepuluh persen data hanya menggeser angka sedikit. Padahal pengguna di slice itu mengalami model yang tidak berguna, dan bila slice itu penting, dampaknya tidak sebanding dengan ukurannya."
+            },
+            {
+              "type": "code_example",
+              "filename": "model_gabungan_kelompok.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nWA = np.array([1.0, 0.8, 0.6, 0.4])\nWB = np.array([0.2, -0.8, 0.6, -0.4])\ndef buat(r, n, pb=0.1):\n    g = (r.random(n) < pb).astype(int)\n    X = r.normal(0, 1, (n, 4))\n    z = np.where(g == 1, X @ WB, X @ WA)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"satu model gabungan dinilai secara agregat dan per kelompok, kelompok A sembilan puluh persen data dan kelompok B sepuluh persen dengan hubungan fitur dan label yang berbeda, tiga ribu butir latih dan dua puluh ribu butir uji, rata rata sepuluh ulangan\")\nprint(\"ukuran | AUC\")\nres = []\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y, g = buat(r, 3000); Xt, yt, gt = buat(r, 20000)\n    p = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    res.append((roc_auc_score(yt, p), roc_auc_score(yt[gt == 0], p[gt == 0]), roc_auc_score(yt[gt == 1], p[gt == 1])))\na = np.mean(res, axis=0)\nprint(\"seluruh data\", round(float(a[0]), 3))\nprint(\"kelompok A\", round(float(a[1]), 3))\nprint(\"kelompok B\", round(float(a[2]), 3))",
+              "expected_output_note": "satu model gabungan dinilai secara agregat dan per kelompok, kelompok A sembilan puluh persen data dan kelompok B sepuluh persen dengan hubungan fitur dan label yang berbeda, tiga ribu butir latih dan dua puluh ribu butir uji, rata rata sepuluh ulangan\nukuran | AUC\nseluruh data 0.774\nkelompok A 0.805\nkelompok B 0.494",
+              "explanation": "Kode membuat dua kelompok. Kelompok A berisi sembilan puluh persen data dan kelompok B sepuluh persen, dengan hubungan fitur dan label yang berbeda pada tiap kelompok. Satu regresi logistik dilatih pada tiga ribu butir gabungan lalu dinilai pada dua puluh ribu butir uji secara agregat dan per kelompok. Rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca model gabungan\n\nAUC seluruh data sekitar nol koma tujuh tujuh empat. Pada kelompok A sekitar nol koma delapan nol lima. Pada kelompok B sekitar nol koma empat sembilan empat, sama dengan menebak acak. Angka agregat terlihat cukup baik, dan tidak ada tanda kegagalan penuh pada kelompok B bila hanya angka itu yang dilaporkan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti model gabungan\n\nModel belajar hubungan yang dominan di data, yaitu hubungan kelompok A, dan mengabaikan kelompok B karena kontribusinya pada loss kecil. Ini terjadi bila hubungan antar kelompok memang berbeda. Bila hubungannya sama, kelompok kecil ikut terlayani oleh model yang sama dan masalah ini tidak muncul. Contoh ini ekstrem, dengan hubungan yang saya buat berbeda, untuk memperlihatkan mekanismenya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Campuran data uji\n\nMetrik agregat bergantung pada campuran slice di data uji. Bila model dinilai pada data yang proporsi slice-nya berbeda dari proporsi di produksi, angka agregat tidak mewakili. Pengukuran per slice tidak terpengaruh campuran, sehingga lebih mudah dipindahkan antar data uji."
+            },
+            {
+              "type": "code_example",
+              "filename": "campuran_uji.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nWA = np.array([1.0, 0.8, 0.6, 0.4])\nWB = np.array([0.2, -0.8, 0.6, -0.4])\ndef buat(r, n, pb=0.1):\n    g = (r.random(n) < pb).astype(int)\n    X = r.normal(0, 1, (n, 4))\n    z = np.where(g == 1, X @ WB, X @ WA)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"akurasi per kelompok tetap, tetapi akurasi agregat berubah mengikuti campuran kelompok pada data uji, model gabungan, rata rata sepuluh ulangan\")\nprint(\"campuran uji | akurasi kelompok A | akurasi kelompok B | akurasi agregat\")\nacc = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y, g = buat(r, 3000)\n    m = LogisticRegression(max_iter=500).fit(X, y)\n    for pb in (0.1, 0.5, 0.9):\n        Xt, yt, gt = buat(r, 20000, pb)\n        ok = m.predict(Xt) == yt\n        acc.setdefault(pb, []).append((ok[gt == 0].mean(), ok[gt == 1].mean(), ok.mean()))\nfor pb, v in acc.items():\n    print(\"porsi B\", pb, *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "akurasi per kelompok tetap, tetapi akurasi agregat berubah mengikuti campuran kelompok pada data uji, model gabungan, rata rata sepuluh ulangan\ncampuran uji | akurasi kelompok A | akurasi kelompok B | akurasi agregat\nporsi B 0.1 0.728 0.493 0.705\nporsi B 0.5 0.729 0.496 0.612\nporsi B 0.9 0.724 0.495 0.518",
+              "explanation": "Kode memakai model gabungan yang sama dan menilainya pada tiga data uji dengan porsi kelompok B sepuluh, lima puluh, dan sembilan puluh persen. Dilaporkan akurasi tiap kelompok dan akurasi agregat, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca campuran uji\n\nAkurasi kelompok A tetap sekitar nol koma tujuh dua empat sampai nol koma tujuh dua sembilan dan akurasi kelompok B tetap sekitar nol koma empat sembilan tiga sampai nol koma empat sembilan enam pada ketiga campuran. Akurasi agregat turun dari sekitar nol koma tujuh nol lima ke nol koma enam satu dua dan nol koma lima satu delapan seiring bertambahnya kelompok B."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa kegagalan pada kelompok kecil tidak terlihat pada metrik agregat?",
+            "options": [
+              "Bobotnya pada rata rata sebanding ukurannya",
+              "Metrik agregat memilih kelompok terbaik"
+            ],
+            "answer_index": 0,
+            "explanation": "AUC agregat sekitar nol koma tujuh tujuh empat sedangkan kelompok B sekitar nol koma empat sembilan empat.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Arti campuran uji",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Arti campuran uji\n\nModel identik, tetapi angka agregat bergerak sekitar sembilan belas poin hanya karena komposisi data uji. Membandingkan dua model pada data uji berbeda campuran menjadi tidak adil. Laporkan metrik per slice bersama proporsi slice, dan bila perlu hitung metrik agregat di bawah campuran yang diharapkan di produksi."
+            },
+            {
+              "type": "text",
+              "markdown": "## Slice yang tampak buruk karena kebetulan\n\nMasalah sebaliknya juga ada. Bila data dibagi menjadi banyak slice kecil, beberapa slice akan tampak buruk hanya karena sampelnya kecil. Memeriksa banyak slice tanpa memperhitungkan ini menghasilkan banyak alarm palsu."
+            },
+            {
+              "type": "code_example",
+              "filename": "slice_kebetulan.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"data seragam tanpa slice bermasalah dibagi acak menjadi dua puluh slice berisi lima puluh butir, AUC terburuk di antara slice lawan AUC keseluruhan, dua puluh ulangan, hanya karena kebetulan\")\nres = []\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(2000); Xt, yt = buat(1000)\n    p = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    au = [roc_auc_score(yt[i * 50:(i + 1) * 50], p[i * 50:(i + 1) * 50]) for i in range(20)]\n    res.append((roc_auc_score(yt, p), min(au), max(au)))\na = np.mean(res, axis=0)\nprint(\"AUC keseluruhan\", round(float(a[0]), 3), \"AUC slice terburuk\", round(float(a[1]), 3), \"AUC slice terbaik\", round(float(a[2]), 3))\nprint(\"ulangan dengan slice terburuk lebih dari sepuluh poin di bawah keseluruhan\", int(sum(1 for t in res if t[1] < t[0] - 0.10)), \"dari dua puluh\")",
+              "expected_output_note": "data seragam tanpa slice bermasalah dibagi acak menjadi dua puluh slice berisi lima puluh butir, AUC terburuk di antara slice lawan AUC keseluruhan, dua puluh ulangan, hanya karena kebetulan\nAUC keseluruhan 0.813 AUC slice terburuk 0.674 AUC slice terbaik 0.911\nulangan dengan slice terburuk lebih dari sepuluh poin di bawah keseluruhan 16 dari dua puluh",
+              "explanation": "Kode melatih regresi logistik pada data yang sama sekali tidak punya slice bermasalah, lalu membagi seribu butir uji menjadi dua puluh slice acak berisi lima puluh butir. Dibandingkan AUC keseluruhan dengan AUC slice terburuk dan terbaik, dua puluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca slice kebetulan\n\nAUC keseluruhan sekitar nol koma delapan satu tiga. Slice terburuk di antara dua puluh slice acak rata rata sekitar nol koma enam tujuh empat, dan slice terbaik sekitar nol koma sembilan satu satu. Pada enam belas dari dua puluh ulangan slice terburuk berada lebih dari sepuluh poin di bawah AUC keseluruhan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti slice kebetulan\n\nTidak ada yang salah dengan model ini, tetapi slice terburuk tampak sekitar empat belas poin lebih buruk dari keseluruhan hanya karena kebetulan. Slice kecil memberi metrik yang sangat goyah, dan mengambil yang paling buruk dari banyak slice selalu menghasilkan angka yang tampak buruk. Dua syarat menjadi penting: batasi ukuran minimum slice, dan uji apakah selisihnya lebih dari yang diharapkan dari kebetulan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menemukan slice\n\nSlice yang penting tidak selalu sudah diketahui. Cara awal yang murah adalah membagi tiap fitur menjadi beberapa kotak kuantil, menghitung laju galat tiap kotak, dan melihat kotak yang menonjol. Cara ini hanya menemukan slice satu dimensi, tetapi cepat dan mudah dijelaskan."
+            },
+            {
+              "type": "code_example",
+              "filename": "penemuan_slice_kuantil.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"penemuan slice otomatis: tiap fitur dibagi menjadi empat kotak kuantil, laju galat tiap kotak dihitung, hubungan label dibalik pada butir dengan fitur dua di atas satu, dua puluh ribu butir uji\")\nr = np.random.default_rng(0)\ndef buat(n):\n    X = r.normal(0, 1, (n, 5))\n    z = X[:, :3] @ np.array([1.0, 0.8, 0.6])\n    z = np.where(X[:, 2] > 1.0, -z, z)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nX, y = buat(5000); Xt, yt = buat(20000)\nm = LogisticRegression(max_iter=500).fit(X, y)\nerr = (m.predict(Xt) != yt).astype(float)\nprint(\"laju galat keseluruhan\", round(float(err.mean()), 3))\nbaris = []\nfor j in range(5):\n    batas = np.quantile(Xt[:, j], [0.25, 0.5, 0.75])\n    kotak = np.digitize(Xt[:, j], batas)\n    for k in range(4):\n        mk = kotak == k\n        baris.append((float(err[mk].mean()), j, k, int(mk.sum())))\nbaris.sort(reverse=True)\nprint(\"tiga kotak terburuk: laju galat | fitur | kotak | ukuran\")\nfor b in baris[:3]:\n    print(round(b[0], 3), b[1], b[2], b[3])",
+              "expected_output_note": "penemuan slice otomatis: tiap fitur dibagi menjadi empat kotak kuantil, laju galat tiap kotak dihitung, hubungan label dibalik pada butir dengan fitur dua di atas satu, dua puluh ribu butir uji\nlaju galat keseluruhan 0.349\ntiga kotak terburuk: laju galat | fitur | kotak | ukuran\n0.534 2 3 5000\n0.401 0 2 5000\n0.383 1 2 5000",
+              "explanation": "Kode membuat data tempat hubungan label dibalik pada butir dengan nilai fitur nomor dua di atas satu, dihitung dari nol. Model logistik dilatih lalu dinilai pada dua puluh ribu butir. Tiap lima fitur dibagi empat kotak kuantil dan tiga kotak dengan laju galat terbesar ditampilkan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca penemuan slice kuantil\n\nLaju galat keseluruhan sekitar nol koma tiga empat sembilan. Kotak teratas fitur nomor dua memiliki laju galat sekitar nol koma lima tiga empat dengan lima ribu butir. Dua kotak berikutnya, dari fitur nomor nol dan nomor satu, hanya sekitar nol koma empat nol satu dan nol koma tiga delapan tiga."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang terjadi pada akurasi agregat saat porsi kelompok B naik dari sepuluh ke sembilan puluh persen?",
+            "options": [
+              "Naik",
+              "Turun sekitar sembilan belas poin padahal model sama"
+            ],
+            "answer_index": 1,
+            "explanation": "Dari sekitar nol koma tujuh nol lima ke sekitar nol koma lima satu delapan.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Arti penemuan slice kuantil",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Arti penemuan slice kuantil\n\nKotak yang menonjol menunjuk pada fitur nomor dua, tempat pembalikan sebenarnya. Dua kotak berikutnya juga lebih tinggi dari rata rata, tetapi tidak jauh, dan tanpa pengetahuan bahwa fitur nomor dua adalah sumbernya, orang bisa ragu. Pelajaran: pemindaian kotak memberi petunjuk, bukan bukti, dan hasilnya perlu dicek dengan ukuran slice dan uji statistik seperti di pelajaran berikutnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Slice yang layak diperiksa\n\nSlice dapat berasal dari tiga sumber. Pertama pengetahuan domain: kelompok pengguna, wilayah, perangkat, atau jenis konten yang diketahui berbeda. Kedua kegagalan masa lalu: tiap kegagalan yang pernah dilaporkan menjadi kandidat slice permanen. Ketiga penemuan otomatis, seperti pemindaian kotak kuantil. Daftar slice sebaiknya disimpan bersama kode evaluasi dan diperbarui seiring waktu, bukan dibuat ulang tiap kali dari ingatan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Slice dan kegagalan yang berat\n\nTidak semua slice sama pentingnya. Slice yang gagal total pada kelompok yang rentan atau pada kasus yang mahal berbobot lebih besar daripada slice yang sedikit lebih buruk pada kasus biasa. Tentukan sejak awal slice mana yang punya ambang minimum yang wajib dipenuhi sebelum rilis, dan slice mana yang hanya dipantau. Ambang minimum membuat keputusan rilis tidak bergantung pada siapa yang kebetulan membaca laporan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Hubungan dengan modul sebelumnya\n\nEvaluasi slice melengkapi evaluasi offline yang dibahas pada modul sebelumnya. Selang bootstrap, pembagian menurut waktu, dan pemeriksaan duplikat berlaku pada tiap slice sama seperti pada seluruh data. Perbedaannya, slice lebih kecil, sehingga ketidakpastiannya lebih besar dan ukuran data uji per slice perlu diperhatikan sejak merancang set uji."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menyimpan slice sebagai bagian dari catatan\n\nCatat definisi tiap slice dan metriknya pada catatan run, seperti pada modul pencatatan eksperimen. Dengan demikian dua versi model dapat dibandingkan slice demi slice bertahun tahun kemudian, dan perubahan definisi slice tidak diam diam mengubah angka yang tampak membaik."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ukuran minimum slice\n\nTidak ada angka ukuran minimum yang cocok untuk semua kasus. Sebagai patokan awal, slice dengan kurang dari beberapa puluh butir positif sulit diukur dengan AUC atau recall, karena satu butir saja menggeser metrik beberapa poin. Bila slice penting tetapi kecil, kumpulkan lebih banyak data untuk slice itu secara khusus, atau laporkan selang bootstrap yang lebar dan jangan menyimpulkan lebih dari yang didukung angkanya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dengan slice bermasalah yang saya tanam sendiri. Kelompok B pada contoh pertama memakai hubungan yang berbeda secara ekstrem supaya AUC jatuh ke tebakan acak, dan kasus nyata biasanya lebih halus. Contoh slice kebetulan memakai dua puluh slice dengan lima puluh butir, dan hasilnya berubah bila ukuran atau jumlah slice diubah."
+            }
+          ],
+          "quick_check": {
+            "question": "Mengapa slice terburuk dari dua puluh slice acak tampak buruk?",
+            "options": [
+              "Slice kecil memberi metrik goyah, dan memilih yang terburuk dari banyak slice selalu tampak buruk",
+              "Model rusak"
+            ],
+            "answer_index": 0,
+            "explanation": "Pada enam belas dari dua puluh ulangan slice terburuk lebih dari sepuluh poin di bawah keseluruhan.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-07-1-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `campuran_akurasi(akur, porsi)` yang menghitung rata rata tertimbang akurasi slice dengan bobot `porsi`, dibulatkan tiga desimal.",
+          "note": "Kembalikan `None` bila daftar kosong atau jumlah bobot nol.",
+          "filename": "solution.py",
+          "starter_code": "def campuran_akurasi(akur, porsi):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "campuran_akurasi([0.9, 0.5], [0.9, 0.1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert campuran_akurasi([0.9, 0.5], [0.9, 0.1]) == 0.86"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "campuran_akurasi([0.8], [1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert campuran_akurasi([0.8], [1]) == 0.8"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "campuran_akurasi([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert campuran_akurasi([], []) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "campuran_akurasi([0.9, 0.5], [0.5, 0.5])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert campuran_akurasi([0.9, 0.5], [0.5, 0.5]) == 0.7"
+              }
+            ]
+          },
+          "hint": "Jumlahkan hasil kali lalu bagi dengan jumlah bobot.",
+          "solution": "def campuran_akurasi(akur, porsi):\n    t = sum(porsi)\n    if not akur or t == 0:\n        return None\n    return round(sum(a * p for a, p in zip(akur, porsi)) / t, 3)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-07-1-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `akurasi_slice(y, pred, slice_id)` yang mengembalikan kamus dari nama slice ke akurasi pada slice itu, dibulatkan tiga desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def akurasi_slice(y, pred, slice_id):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "akurasi_slice([1, 0, 1, 1], [1, 0, 1, 0], [\"a...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_slice([1, 0, 1, 1], [1, 0, 1, 0], [\"a\", \"a\", \"b\", \"b\"]) == {\"a\": 1.0, \"b\": 0.5}"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "akurasi_slice([], [], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_slice([], [], []) == {}"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "akurasi_slice([1], [0], [\"x\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert akurasi_slice([1], [0], [\"x\"]) == {\"x\": 0.0}"
+              }
+            ]
+          },
+          "hint": "Hitung benar dan total per slice dengan kamus.",
+          "solution": "def akurasi_slice(y, pred, slice_id):\n    benar = {}\n    total = {}\n    for a, b, s in zip(y, pred, slice_id):\n        total[s] = total.get(s, 0) + 1\n        benar[s] = benar.get(s, 0) + int(a == b)\n    return {s: round(benar[s] / total[s], 3) for s in total}",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-07-1-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `slice_terburuk(akur, ukuran, min_ukuran)` yang mengembalikan nama slice dengan akurasi terkecil di antara slice yang berukuran `min_ukuran` atau lebih.",
+          "note": "Bila ada akurasi sama, pilih nama yang lebih awal secara abjad. Kembalikan `None` bila tidak ada slice yang memenuhi.",
+          "filename": "solution.py",
+          "starter_code": "def slice_terburuk(akur, ukuran, min_ukuran):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "slice_terburuk({\"a\": 0.9, \"b\": 0.5, \"c\": 0.6}...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert slice_terburuk({\"a\": 0.9, \"b\": 0.5, \"c\": 0.6}, {\"a\": 100, \"b\": 10, \"c\": 100}, 50) == \"c\""
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "slice_terburuk({\"a\": 0.9}, {\"a\": 5}, 50)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert slice_terburuk({\"a\": 0.9}, {\"a\": 5}, 50) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "slice_terburuk({\"a\": 0.5, \"b\": 0.5}, {\"a\": 9,...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert slice_terburuk({\"a\": 0.5, \"b\": 0.5}, {\"a\": 9, \"b\": 9}, 1) == \"a\""
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "slice_terburuk({}, {}, 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert slice_terburuk({}, {}, 1) is None"
+              }
+            ]
+          },
+          "hint": "Telusuri nama secara terurut dan ganti hanya bila akurasi lebih kecil.",
+          "solution": "def slice_terburuk(akur, ukuran, min_ukuran):\n    terbaik = None\n    for nama in sorted(akur):\n        if ukuran.get(nama, 0) >= min_ukuran:\n            if terbaik is None or akur[nama] < akur[terbaik]:\n                terbaik = nama\n    return terbaik",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-07-1-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `bin_kuantil(nilai, k)` yang membagi `nilai` menjadi `k` kotak sama banyak menurut peringkat dan mengembalikan nomor kotak (dari nol) tiap butir pada urutan semula.",
+          "note": "Peringkat ditentukan dengan mengurutkan menurut nilai, dan bila nilai sama menurut indeks. Kotak butir berperingkat `r` dari `n` butir adalah `r * k // n`.",
+          "filename": "solution.py",
+          "starter_code": "def bin_kuantil(nilai, k):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bin_kuantil([5, 1, 3, 2], 2)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bin_kuantil([5, 1, 3, 2], 2) == [1, 0, 1, 0]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bin_kuantil([], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bin_kuantil([], 3) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bin_kuantil([4, 4, 4], 1)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bin_kuantil([4, 4, 4], 1) == [0, 0, 0]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "bin_kuantil([1, 2, 3, 4, 5, 6], 3)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bin_kuantil([1, 2, 3, 4, 5, 6], 3) == [0, 0, 1, 1, 2, 2]"
+              }
+            ]
+          },
+          "hint": "Urutkan indeks menurut `(nilai, indeks)` lalu isi nomor kotak menurut peringkat.",
+          "solution": "def bin_kuantil(nilai, k):\n    n = len(nilai)\n    urut = sorted(range(n), key=lambda i: (nilai[i], i))\n    out = [0] * n\n    for rank, i in enumerate(urut):\n        out[i] = rank * k // n\n    return out",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Mengapa kegagalan pada kelompok kecil tidak terlihat pada metrik agregat?",
+          "code": null,
+          "options": [
+            {
+              "label": "Bobotnya pada rata rata sebanding ukurannya",
+              "description": ""
+            },
+            {
+              "label": "Metrik agregat memilih kelompok terbaik",
+              "description": ""
+            },
+            {
+              "label": "Kelompok kecil tidak dihitung",
+              "description": ""
+            },
+            {
+              "label": "Data kelompok kecil dibuang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Rata rata tertimbang.",
+          "explanation": "AUC agregat sekitar nol koma tujuh tujuh empat sedangkan kelompok B sekitar nol koma empat sembilan empat."
+        },
+        {
+          "q": "Apa yang terjadi pada akurasi agregat saat porsi kelompok B naik dari sepuluh ke sembilan puluh persen?",
+          "code": null,
+          "options": [
+            {
+              "label": "Turun sekitar sembilan belas poin padahal model sama",
+              "description": ""
+            },
+            {
+              "label": "Naik",
+              "description": ""
+            },
+            {
+              "label": "Tidak berubah",
+              "description": ""
+            },
+            {
+              "label": "Menjadi nol",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Campuran data uji.",
+          "explanation": "Dari sekitar nol koma tujuh nol lima ke sekitar nol koma lima satu delapan."
+        },
+        {
+          "q": "Mengapa slice terburuk dari dua puluh slice acak tampak buruk?",
+          "code": null,
+          "options": [
+            {
+              "label": "Slice kecil memberi metrik goyah, dan memilih yang terburuk dari banyak slice selalu tampak buruk",
+              "description": ""
+            },
+            {
+              "label": "Model rusak",
+              "description": ""
+            },
+            {
+              "label": "Data bocor",
+              "description": ""
+            },
+            {
+              "label": "Label salah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Dua puluh pilihan.",
+          "explanation": "Pada enam belas dari dua puluh ulangan slice terburuk lebih dari sepuluh poin di bawah keseluruhan."
+        },
+        {
+          "q": "Apa kelebihan pemindaian kotak kuantil per fitur?",
+          "code": null,
+          "options": [
+            {
+              "label": "Murah dan menunjuk fitur yang mungkin menjadi sumber masalah",
+              "description": ""
+            },
+            {
+              "label": "Membuktikan penyebab",
+              "description": ""
+            },
+            {
+              "label": "Menemukan semua interaksi",
+              "description": ""
+            },
+            {
+              "label": "Memperbaiki model",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Petunjuk bukan bukti.",
+          "explanation": "Kotak teratas fitur nomor dua sekitar nol koma lima tiga empat lawan keseluruhan sekitar nol koma tiga empat sembilan."
+        },
+        {
+          "q": "Apa yang sebaiknya dilaporkan bersama metrik per slice?",
+          "code": null,
+          "options": [
+            {
+              "label": "Ukuran tiap slice",
+              "description": ""
+            },
+            {
+              "label": "Hanya nama slice",
+              "description": ""
+            },
+            {
+              "label": "Seluruh data mentah",
+              "description": ""
+            },
+            {
+              "label": "Benih acak",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Slice kecil goyah.",
+          "explanation": "Ukuran menentukan seberapa stabil metrik slice itu."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Hanya melaporkan metrik agregat. Lebih baik: Hitung metrik per slice bersama ukuran tiap slice.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Hanya melaporkan metrik agregat.",
+          "fix": "Hitung metrik per slice bersama ukuran tiap slice."
+        },
+        {
+          "mistake": "Membandingkan dua model pada data uji berbeda campuran slice.",
+          "fix": "Gunakan data uji yang sama atau laporkan metrik per slice."
+        },
+        {
+          "mistake": "Menganggap slice terburuk pasti masalah nyata.",
+          "fix": "Batasi ukuran minimum slice dan uji apakah selisihnya melebihi kebetulan."
+        }
+      ],
+      "summary": [
+        "Metrik agregat dapat menyembunyikan kegagalan pada slice kecil.",
+        "Angka agregat bergantung pada campuran slice di data uji.",
+        "Slice kecil memberi metrik goyah dan alarm palsu bila diperiksa banyak.",
+        "Pemindaian kotak kuantil memberi petunjuk tentang slice bermasalah."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Mengapa metrik agregat menipu: kelompok kecil, slice kebetulan, campuran uji, dan penemuan slice"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat dua kelompok. Kelompok A berisi sembilan puluh persen data dan kelompok B sepuluh persen, dengan hubungan fitur dan label yang berbeda pada tiap kelompok. Satu regresi logistik dilatih pada tiga ribu butir gabungan lalu dinilai pada dua puluh ribu butir uji secara agregat dan per kelompok. Rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nWA = np.array([1.0, 0.8, 0.6, 0.4])\nWB = np.array([0.2, -0.8, 0.6, -0.4])\ndef buat(r, n, pb=0.1):\n    g = (r.random(n) < pb).astype(int)\n    X = r.normal(0, 1, (n, 4))\n    z = np.where(g == 1, X @ WB, X @ WA)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"satu model gabungan dinilai secara agregat dan per kelompok, kelompok A sembilan puluh persen data dan kelompok B sepuluh persen dengan hubungan fitur dan label yang berbeda, tiga ribu butir latih dan dua puluh ribu butir uji, rata rata sepuluh ulangan\")\nprint(\"ukuran | AUC\")\nres = []\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y, g = buat(r, 3000); Xt, yt, gt = buat(r, 20000)\n    p = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    res.append((roc_auc_score(yt, p), roc_auc_score(yt[gt == 0], p[gt == 0]), roc_auc_score(yt[gt == 1], p[gt == 1])))\na = np.mean(res, axis=0)\nprint(\"seluruh data\", round(float(a[0]), 3))\nprint(\"kelompok A\", round(float(a[1]), 3))\nprint(\"kelompok B\", round(float(a[2]), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode memakai model gabungan yang sama dan menilainya pada tiga data uji dengan porsi kelompok B sepuluh, lima puluh, dan sembilan puluh persen. Dilaporkan akurasi tiap kelompok dan akurasi agregat, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nWA = np.array([1.0, 0.8, 0.6, 0.4])\nWB = np.array([0.2, -0.8, 0.6, -0.4])\ndef buat(r, n, pb=0.1):\n    g = (r.random(n) < pb).astype(int)\n    X = r.normal(0, 1, (n, 4))\n    z = np.where(g == 1, X @ WB, X @ WA)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"akurasi per kelompok tetap, tetapi akurasi agregat berubah mengikuti campuran kelompok pada data uji, model gabungan, rata rata sepuluh ulangan\")\nprint(\"campuran uji | akurasi kelompok A | akurasi kelompok B | akurasi agregat\")\nacc = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y, g = buat(r, 3000)\n    m = LogisticRegression(max_iter=500).fit(X, y)\n    for pb in (0.1, 0.5, 0.9):\n        Xt, yt, gt = buat(r, 20000, pb)\n        ok = m.predict(Xt) == yt\n        acc.setdefault(pb, []).append((ok[gt == 0].mean(), ok[gt == 1].mean(), ok.mean()))\nfor pb, v in acc.items():\n    print(\"porsi B\", pb, *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik pada data yang sama sekali tidak punya slice bermasalah, lalu membagi seribu butir uji menjadi dua puluh slice acak berisi lima puluh butir. Dibandingkan AUC keseluruhan dengan AUC slice terburuk dan terbaik, dua puluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"data seragam tanpa slice bermasalah dibagi acak menjadi dua puluh slice berisi lima puluh butir, AUC terburuk di antara slice lawan AUC keseluruhan, dua puluh ulangan, hanya karena kebetulan\")\nres = []\nfor s in range(20):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4])\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n    X, y = buat(2000); Xt, yt = buat(1000)\n    p = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    au = [roc_auc_score(yt[i * 50:(i + 1) * 50], p[i * 50:(i + 1) * 50]) for i in range(20)]\n    res.append((roc_auc_score(yt, p), min(au), max(au)))\na = np.mean(res, axis=0)\nprint(\"AUC keseluruhan\", round(float(a[0]), 3), \"AUC slice terburuk\", round(float(a[1]), 3), \"AUC slice terbaik\", round(float(a[2]), 3))\nprint(\"ulangan dengan slice terburuk lebih dari sepuluh poin di bawah keseluruhan\", int(sum(1 for t in res if t[1] < t[0] - 0.10)), \"dari dua puluh\")"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat data tempat hubungan label dibalik pada butir dengan nilai fitur nomor dua di atas satu, dihitung dari nol. Model logistik dilatih lalu dinilai pada dua puluh ribu butir. Tiap lima fitur dibagi empat kotak kuantil dan tiga kotak dengan laju galat terbesar ditampilkan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"penemuan slice otomatis: tiap fitur dibagi menjadi empat kotak kuantil, laju galat tiap kotak dihitung, hubungan label dibalik pada butir dengan fitur dua di atas satu, dua puluh ribu butir uji\")\nr = np.random.default_rng(0)\ndef buat(n):\n    X = r.normal(0, 1, (n, 5))\n    z = X[:, :3] @ np.array([1.0, 0.8, 0.6])\n    z = np.where(X[:, 2] > 1.0, -z, z)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nX, y = buat(5000); Xt, yt = buat(20000)\nm = LogisticRegression(max_iter=500).fit(X, y)\nerr = (m.predict(Xt) != yt).astype(float)\nprint(\"laju galat keseluruhan\", round(float(err.mean()), 3))\nbaris = []\nfor j in range(5):\n    batas = np.quantile(Xt[:, j], [0.25, 0.5, 0.75])\n    kotak = np.digitize(Xt[:, j], batas)\n    for k in range(4):\n        mk = kotak == k\n        baris.append((float(err[mk].mean()), j, k, int(mk.sum())))\nbaris.sort(reverse=True)\nprint(\"tiga kotak terburuk: laju galat | fitur | kotak | ukuran\")\nfor b in baris[:3]:\n    print(round(b[0], 3), b[1], b[2], b[3])"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H5-07-2",
+      "title": "Menguji dan memperbaiki slice: pohon galat, koreksi uji ganda, interaksi kelompok, dan pembobotan",
+      "estimated_minutes": 35,
+      "read_minutes": 9,
+      "objectives": [
+        "Menemukan slice kombinasi fitur dengan pohon yang memprediksi galat",
+        "Menguji slice dengan uji dua proporsi dan koreksi untuk banyak slice",
+        "Memperbaiki slice dengan interaksi, model terpisah, dan pembobotan",
+        "Membaca kompromi antara slice saat memperbaiki satu slice"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Dari petunjuk ke bukti",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Dari petunjuk ke bukti\n\nPelajaran sebelumnya menemukan kandidat slice. Pelajaran ini membahas tiga langkah berikutnya: mencari slice yang lebih tepat dengan aturan kombinasi, menguji apakah slice itu nyata, dan memperbaikinya tanpa merusak bagian lain."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pohon galat\n\nPemindaian satu fitur tidak menemukan slice yang didefinisikan oleh dua fitur. Cara yang lebih kuat adalah melatih pohon keputusan dangkal untuk memprediksi apakah model salah pada tiap butir. Daun dengan laju galat tinggi dan ukuran cukup besar adalah kandidat slice, dengan aturan yang mudah dibaca karena berupa rangkaian perbandingan fitur."
+            },
+            {
+              "type": "code_example",
+              "filename": "pohon_galat.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nprint(\"pohon dangkal dilatih untuk memprediksi indikator galat, aturan daun menjadi kandidat slice, hubungan label dibalik pada butir dengan fitur dua di atas satu dan fitur tiga di bawah nol\")\nr = np.random.default_rng(1)\ndef buat(n):\n    X = r.normal(0, 1, (n, 5))\n    z = X[:, :3] @ np.array([1.0, 0.8, 0.6])\n    z = np.where((X[:, 2] > 1.0) & (X[:, 3] < 0.0), -z, z)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nX, y = buat(5000); Xt, yt = buat(20000)\nm = LogisticRegression(max_iter=500).fit(X, y)\nerr = (m.predict(Xt) != yt).astype(int)\nt = DecisionTreeClassifier(max_depth=2, min_samples_leaf=200, random_state=0).fit(Xt, err)\nT = t.tree_\nprint(\"laju galat keseluruhan\", round(float(err.mean()), 3))\ndef jalur(n, aturan):\n    if T.children_left[n] == -1:\n        ln = int(T.n_node_samples[n])\n        idx = t.apply(Xt) == n\n        print(\" dan \".join(aturan) if aturan else \"semua\", \"| ukuran\", ln, \"| laju galat\", round(float(err[idx].mean()), 3))\n        return\n    f, b = T.feature[n], round(float(T.threshold[n]), 2)\n    jalur(T.children_left[n], aturan + [\"fitur \" + str(f) + \" <= \" + str(b)])\n    jalur(T.children_right[n], aturan + [\"fitur \" + str(f) + \" > \" + str(b)])\njalur(0, [])",
+              "expected_output_note": "pohon dangkal dilatih untuk memprediksi indikator galat, aturan daun menjadi kandidat slice, hubungan label dibalik pada butir dengan fitur dua di atas satu dan fitur tiga di bawah nol\nlaju galat keseluruhan 0.321\nfitur 2 <= 1.0 dan fitur 0 <= -1.06 | ukuran 2441 | laju galat 0.184\nfitur 2 <= 1.0 dan fitur 0 > -1.06 | ukuran 14362 | laju galat 0.304\nfitur 2 > 1.0 dan fitur 3 <= -0.01 | ukuran 1640 | laju galat 0.745\nfitur 2 > 1.0 dan fitur 3 > -0.01 | ukuran 1557 | laju galat 0.243",
+              "explanation": "Kode membuat data tempat hubungan label dibalik pada butir dengan fitur nomor dua di atas satu dan fitur nomor tiga di bawah nol, dihitung dari nol. Regresi logistik dilatih, lalu pohon kedalaman dua dengan daun minimum dua ratus dilatih untuk memprediksi indikator galat pada dua puluh ribu butir uji, dan tiap daun dicetak dengan ukuran dan laju galatnya."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pohon galat\n\nLaju galat keseluruhan sekitar nol koma tiga dua satu. Pohon menemukan daun dengan aturan fitur nomor dua lebih dari satu dan fitur nomor tiga sekitar nol atau kurang, berukuran sekitar seribu enam ratus empat puluh butir dengan laju galat sekitar nol koma tujuh empat lima. Tiga daun lain memiliki laju galat sekitar nol koma satu delapan empat, nol koma tiga nol empat, dan nol koma dua empat tiga."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti pohon galat\n\nAturan yang ditemukan hampir persis sama dengan slice yang saya tanam, dengan ambang kedua sekitar minus nol koma nol satu, sangat dekat dengan nol. Laju galat sekitar nol koma tujuh empat lebih buruk dari tebakan acak, tanda hubungan yang berbalik, bukan sekadar derau. Pohon galat tidak menjamin menemukan slice nyata, dan dapat mengusulkan aturan kebetulan, jadi hasilnya perlu diuji pada data lain."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menguji satu slice\n\nUntuk memutuskan apakah laju galat slice benar benar lebih tinggi dari sisanya, gunakan uji dua proporsi. Statistik z dihitung dari selisih dua proporsi dibagi galat baku gabungan. Hasilnya dibandingkan dengan sebaran normal baku untuk menghasilkan nilai p."
+            },
+            {
+              "type": "text",
+              "markdown": "## Banyak slice, banyak uji\n\nBila dua puluh slice diuji pada tingkat lima persen, kira kira satu slice akan ditandai walau tidak ada masalah sama sekali. Koreksi Bonferroni membagi tingkat dengan banyak uji, sehingga tiap slice diuji pada tingkat yang jauh lebih ketat dan kemungkinan paling sedikit satu alarm palsu tetap kira kira lima persen."
+            },
+            {
+              "type": "code_example",
+              "filename": "uji_ganda.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom scipy import stats\nprint(\"dua ratus pengulangan: dua puluh slice kandidat berukuran seratus dari data tanpa slice bermasalah, uji dua proporsi tiap slice terhadap sisanya, berapa slice yang ditandai pada tingkat lima persen tanpa koreksi dan dengan koreksi Bonferroni, lalu daya mendeteksi satu slice yang benar benar buruk\")\nr = np.random.default_rng(0)\ndef zuji(k1, n1, k2, n2):\n    p = (k1 + k2) / (n1 + n2)\n    se = math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2))\n    return (k1 / n1 - k2 / n2) / se\nbebas, bonf, jumlah = 0, 0, []\nfor _ in range(200):\n    e = r.random(2000) < 0.25\n    ps = []\n    for i in range(20):\n        a = e[i * 100:(i + 1) * 100]; b = np.concatenate([e[:i * 100], e[(i + 1) * 100:]])\n        z = zuji(a.sum(), 100, b.sum(), len(b))\n        ps.append(1 - stats.norm.cdf(z))\n    ps = np.array(ps)\n    jumlah.append((ps < 0.05).sum())\n    bebas += int((ps < 0.05).any()); bonf += int((ps < 0.05 / 20).any())\nprint(\"rata rata slice ditandai per pengulangan tanpa koreksi\", round(float(np.mean(jumlah)), 3))\nprint(\"pengulangan dengan paling sedikit satu slice ditandai, tanpa koreksi\", round(bebas / 200, 3), \"dengan Bonferroni\", round(bonf / 200, 3))\nfor ukuran in (100, 400):\n    hit = 0\n    for _ in range(200):\n        a = r.random(ukuran) < 0.45; b = r.random(2000) < 0.25\n        hit += int((1 - stats.norm.cdf(zuji(a.sum(), ukuran, b.sum(), 2000))) < 0.05 / 20)\n    print(\"daya mendeteksi slice dengan laju galat nol koma empat lima, ukuran\", ukuran, \"dengan Bonferroni\", round(hit / 200, 3))",
+              "expected_output_note": "dua ratus pengulangan: dua puluh slice kandidat berukuran seratus dari data tanpa slice bermasalah, uji dua proporsi tiap slice terhadap sisanya, berapa slice yang ditandai pada tingkat lima persen tanpa koreksi dan dengan koreksi Bonferroni, lalu daya mendeteksi satu slice yang benar benar buruk\nrata rata slice ditandai per pengulangan tanpa koreksi 0.975\npengulangan dengan paling sedikit satu slice ditandai, tanpa koreksi 0.68 dengan Bonferroni 0.06\ndaya mendeteksi slice dengan laju galat nol koma empat lima, ukuran 100 dengan Bonferroni 0.91\ndaya mendeteksi slice dengan laju galat nol koma empat lima, ukuran 400 dengan Bonferroni 1.0",
+              "explanation": "Kode mengulang dua ratus kali: dua puluh slice kandidat berukuran seratus diambil dari data dengan laju galat dua puluh lima persen merata, tiap slice diuji terhadap sisanya dengan uji dua proporsi. Dihitung berapa slice ditandai dengan dan tanpa koreksi Bonferroni, lalu daya mendeteksi slice yang laju galatnya benar benar empat puluh lima persen pada ukuran seratus dan empat ratus."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang dilatih pohon galat untuk diprediksi?",
+            "options": [
+              "Apakah model salah pada tiap butir",
+              "Label asli"
+            ],
+            "answer_index": 0,
+            "explanation": "Daun dengan laju galat tinggi dan ukuran cukup menjadi kandidat slice.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca uji ganda",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca uji ganda\n\nTanpa koreksi rata rata sekitar nol koma sembilan tujuh lima slice ditandai per pengulangan, dan sekitar enam puluh delapan persen pengulangan memiliki paling sedikit satu alarm palsu. Dengan Bonferroni hanya sekitar enam persen pengulangan memiliki alarm palsu. Slice yang benar benar buruk dengan laju galat nol koma empat lima terdeteksi pada sekitar sembilan puluh satu persen pengulangan bila berukuran seratus dan pada semua pengulangan bila berukuran empat ratus."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti uji ganda\n\nKoreksi menekan alarm palsu menjadi kira kira lima persen, dan daya mendeteksi selisih sebesar dua puluh poin tetap tinggi. Pada selisih yang lebih kecil, misalnya lima poin, daya akan turun jauh dan slice kecil yang benar benar buruk tidak terdeteksi. Itu harga koreksi: lebih sedikit alarm palsu, tetapi lebih banyak masalah kecil yang terlewat. Pilihan antara keduanya bergantung pada biaya memeriksa alarm lawan biaya melewatkan masalah."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memperbaiki slice\n\nSetelah slice terkonfirmasi, ada beberapa jalan. Tambahkan fitur indikator slice dan interaksinya dengan fitur lain pada model yang sama. Latih model terpisah untuk slice itu. Beri bobot lebih pada butir slice. Atau kumpulkan data baru untuk slice itu. Tiap jalan punya kompromi yang perlu diukur pada seluruh slice, bukan hanya pada slice yang diperbaiki."
+            },
+            {
+              "type": "code_example",
+              "filename": "perbaikan_slice.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nWA = np.array([1.0, 0.8, 0.6, 0.4])\nWB = np.array([0.2, -0.8, 0.6, -0.4])\ndef buat(r, n, pb=0.1):\n    g = (r.random(n) < pb).astype(int)\n    X = r.normal(0, 1, (n, 4))\n    z = np.where(g == 1, X @ WB, X @ WA)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"tiga cara menangani kelompok kecil B: model gabungan, model gabungan dengan indikator kelompok dan interaksi, dan model terpisah hanya untuk B, AUC pada kelompok A dan B dari dua puluh ribu butir uji, tiga ribu butir latih, rata rata sepuluh ulangan\")\nprint(\"cara | AUC kelompok A | AUC kelompok B\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y, g = buat(r, 3000); Xt, yt, gt = buat(r, 20000)\n    gabung = LogisticRegression(max_iter=500).fit(X, y)\n    pg = gabung.predict_proba(Xt)[:, 1]\n    F = lambda X, g: np.hstack([X, g[:, None], X * g[:, None]])\n    inter = LogisticRegression(max_iter=500).fit(F(X, g), y)\n    pi = inter.predict_proba(F(Xt, gt))[:, 1]\n    sep = LogisticRegression(max_iter=500).fit(X[g == 1], y[g == 1])\n    ps = sep.predict_proba(Xt)[:, 1]\n    for nama, p in ((\"model gabungan\", pg), (\"gabungan dengan interaksi\", pi), (\"model terpisah untuk B\", ps)):\n        res.setdefault(nama, []).append((roc_auc_score(yt[gt == 0], p[gt == 0]), roc_auc_score(yt[gt == 1], p[gt == 1])))\nfor nama, v in res.items():\n    print(nama, *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "tiga cara menangani kelompok kecil B: model gabungan, model gabungan dengan indikator kelompok dan interaksi, dan model terpisah hanya untuk B, AUC pada kelompok A dan B dari dua puluh ribu butir uji, tiga ribu butir latih, rata rata sepuluh ulangan\ncara | AUC kelompok A | AUC kelompok B\nmodel gabungan 0.805 0.494\ngabungan dengan interaksi 0.808 0.749\nmodel terpisah untuk B 0.459 0.749",
+              "explanation": "Kode membandingkan tiga cara menangani kelompok B yang kecil: model gabungan, model gabungan dengan indikator kelompok dan interaksi indikator dengan tiap fitur, dan model terpisah yang dilatih hanya pada butir B. AUC dihitung pada kelompok A dan B dari dua puluh ribu butir uji, tiga ribu butir latih, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca perbaikan slice\n\nModel gabungan memberi AUC sekitar nol koma delapan nol lima pada kelompok A dan nol koma empat sembilan empat pada kelompok B. Model dengan interaksi memberi sekitar nol koma delapan nol delapan dan nol koma tujuh empat sembilan. Model terpisah memberi sekitar nol koma tujuh empat sembilan pada kelompok B, tetapi hanya sekitar nol koma empat lima sembilan pada kelompok A."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti perbaikan slice\n\nInteraksi memperbaiki kelompok B sekitar dua puluh lima poin tanpa mengorbankan kelompok A. Model terpisah memberi hasil sama untuk kelompok B tetapi hanya boleh dipakai pada kelompok B, karena pada kelompok A ia lebih buruk dari acak. Ini berarti aturan perutean harus benar dan dijaga: model terpisah yang salah rute sangat merusak. Hasil ini bergantung pada tiga ratus butir B yang cukup untuk satu model sederhana, dan pada slice yang lebih kecil model terpisah kemungkinan besar jauh lebih goyah, meski itu tidak diuji di sini."
+            }
+          ],
+          "quick_check": {
+            "question": "Berapa kira kira peluang paling sedikit satu alarm palsu di antara dua puluh uji pada tingkat lima persen tanpa koreksi?",
+            "options": [
+              "Lima persen",
+              "Sekitar enam puluh empat persen"
+            ],
+            "answer_index": 1,
+            "explanation": "Simulasi memberi sekitar enam puluh delapan persen dan rumus memberi sekitar nol koma enam empat dua.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Pembobotan ulang",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Pembobotan ulang\n\nCara lain adalah memberi bobot lebih besar pada butir slice yang kecil saat melatih satu model. Cara ini tidak menambah kapasitas model. Bila satu model linear tidak dapat melayani dua hubungan yang berbeda sekaligus, pembobotan hanya memindahkan kesalahan dari satu kelompok ke kelompok lain."
+            },
+            {
+              "type": "code_example",
+              "filename": "pembobotan_slice.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nWA = np.array([1.0, 0.8, 0.6, 0.4])\nWB = np.array([0.2, -0.8, 0.6, -0.4])\ndef buat(r, n, pb=0.1):\n    g = (r.random(n) < pb).astype(int)\n    X = r.normal(0, 1, (n, 4))\n    z = np.where(g == 1, X @ WB, X @ WA)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"pembobotan ulang: butir kelompok B diberi bobot lebih besar pada model gabungan linear, bobot nol koma lima sampai dua puluh lima kali lipat, AUC kelompok A dan B, rata rata sepuluh ulangan\")\nprint(\"bobot B | AUC kelompok A | AUC kelompok B\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y, g = buat(r, 3000); Xt, yt, gt = buat(r, 20000)\n    for w in (1, 5, 25):\n        bobot = np.where(g == 1, w, 1.0)\n        p = LogisticRegression(max_iter=500).fit(X, y, sample_weight=bobot).predict_proba(Xt)[:, 1]\n        res.setdefault(w, []).append((roc_auc_score(yt[gt == 0], p[gt == 0]), roc_auc_score(yt[gt == 1], p[gt == 1])))\nfor w, v in res.items():\n    print(w, *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "pembobotan ulang: butir kelompok B diberi bobot lebih besar pada model gabungan linear, bobot nol koma lima sampai dua puluh lima kali lipat, AUC kelompok A dan B, rata rata sepuluh ulangan\nbobot B | AUC kelompok A | AUC kelompok B\n1 0.805 0.494\n5 0.762 0.59\n25 0.573 0.726",
+              "explanation": "Kode melatih regresi logistik gabungan dengan butir kelompok B diberi bobot satu, lima, dan dua puluh lima kali lipat dibanding kelompok A. AUC kelompok A dan B dari dua puluh ribu butir uji, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca pembobotan\n\nDengan bobot satu AUC kelompok A sekitar nol koma delapan nol lima dan kelompok B nol koma empat sembilan empat. Dengan bobot lima A turun ke sekitar nol koma tujuh enam dua dan B naik ke nol koma lima sembilan nol. Dengan bobot dua puluh lima A turun ke sekitar nol koma lima tujuh tiga dan B naik ke nol koma tujuh dua enam."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti pembobotan\n\nSatu model linear hanya dapat memilih antara melayani A atau B, dan bobot hanya menggeser pilihannya. Model yang cukup ekspresif, atau interaksi seperti pada contoh sebelumnya, adalah jalan keluar dari kompromi ini. Karena itu setiap perbaikan slice dinilai pada semua slice dan bukan hanya pada slice yang diperbaiki."
+            },
+            {
+              "type": "text",
+              "markdown": "## Mengonfirmasi pada data lain\n\nAturan slice yang ditemukan dari satu data uji sebaiknya dikonfirmasi pada data lain, misalnya bulan berikutnya atau sampel terpisah. Aturan yang hanya muncul pada satu data besar kemungkinan adalah kebetulan, apalagi bila dicari dari banyak kemungkinan. Konfirmasi sederhana adalah menghitung laju galat slice pada data baru dan membandingkannya dengan angka awal. Bila angkanya bertahan, slice itu layak masuk daftar permanen."
+            },
+            {
+              "type": "text",
+              "markdown": "## Biaya perbaikan\n\nSetiap perbaikan slice punya biaya: fitur tambahan perlu dipelihara, model terpisah perlu pemantauan sendiri, dan pembobotan membuat keputusan lebih sulit dijelaskan. Bandingkan biaya itu dengan keuntungan pada slice. Perbaikan paling murah sering berupa pengumpulan data yang lebih baik untuk slice, bukan perubahan model, tetapi itu perlu waktu dan koordinasi dengan pihak yang mengumpulkan data."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menutup lingkaran\n\nSetelah perbaikan, jalankan kembali seluruh evaluasi slice dan catat hasilnya bersama versi model. Slice yang diperbaiki tetap dipantau karena perbaikan dapat luntur saat data berubah. Slice baru yang muncul dari pemantauan ditambahkan ke daftar, sehingga daftar slice tumbuh dari pengalaman dan tidak tetap seperti saat pertama dibuat."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi dengan slice yang saya tanam. Hubungan pada kelompok B dibuat berbeda sekali sehingga interaksi menyelesaikan hampir semua masalah, dan pada data nyata perbedaan antar kelompok lebih halus serta perbaikannya lebih kecil. Daya uji pada contoh uji ganda berlaku untuk selisih dua puluh poin yang saya pilih."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa harga koreksi Bonferroni?",
+            "options": [
+              "Daya turun sehingga slice kecil yang benar benar buruk lebih mudah terlewat",
+              "Lebih banyak alarm palsu"
+            ],
+            "answer_index": 0,
+            "explanation": "Alarm palsu turun ke sekitar enam persen, dan daya pada selisih dua puluh poin masih tinggi tetapi turun pada selisih kecil.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-07-2-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `peluang_slice_buruk(k, alpha)` yang mengembalikan peluang paling sedikit satu dari `k` slice bebas ditandai secara keliru pada tingkat `alpha`, yaitu `1 - (1 - alpha) ** k`, dibulatkan tiga desimal.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def peluang_slice_buruk(k, alpha):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "peluang_slice_buruk(20, 0.05)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peluang_slice_buruk(20, 0.05) == 0.642"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "peluang_slice_buruk(1, 0.05)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peluang_slice_buruk(1, 0.05) == 0.05"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "peluang_slice_buruk(0, 0.05)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peluang_slice_buruk(0, 0.05) == 0.0"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "peluang_slice_buruk(10, 0.01)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert peluang_slice_buruk(10, 0.01) == 0.096"
+              }
+            ]
+          },
+          "hint": "Hitung peluang tidak ada alarm palsu lalu kurangkan dari satu.",
+          "solution": "def peluang_slice_buruk(k, alpha):\n    return round(1 - (1 - alpha) ** k, 3)",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-07-2-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `bonferroni(pvals, alpha)` yang mengembalikan daftar indeks nilai p yang kurang dari `alpha` dibagi banyak uji.",
+          "note": "Kembalikan daftar kosong bila `pvals` kosong.",
+          "filename": "solution.py",
+          "starter_code": "def bonferroni(pvals, alpha):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bonferroni([0.001, 0.2, 0.01], 0.05)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bonferroni([0.001, 0.2, 0.01], 0.05) == [0, 2]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bonferroni([], 0.05)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bonferroni([], 0.05) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bonferroni([0.04], 0.05)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bonferroni([0.04], 0.05) == [0]"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "bonferroni([0.04, 0.5], 0.05)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bonferroni([0.04, 0.5], 0.05) == []"
+              }
+            ]
+          },
+          "hint": "Hitung ambang `alpha / m` satu kali.",
+          "solution": "def bonferroni(pvals, alpha):\n    m = len(pvals)\n    if m == 0:\n        return []\n    return [i for i, p in enumerate(pvals) if p < alpha / m]",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-07-2-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `bobot_balik(slice_ids)` yang memberi tiap butir bobot `n / (k * jumlah_slice)` dengan `n` banyak butir, `k` banyak slice berbeda, dan `jumlah_slice` banyak butir pada slice butir itu.",
+          "note": "Bulatkan tiga desimal dan kembalikan daftar kosong bila kosong.",
+          "filename": "solution.py",
+          "starter_code": "def bobot_balik(slice_ids):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "bobot_balik([\"a\", \"a\", \"a\", \"b\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_balik([\"a\", \"a\", \"a\", \"b\"]) == [0.667, 0.667, 0.667, 2.0]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "bobot_balik([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_balik([]) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "bobot_balik([\"x\", \"x\"])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert bobot_balik([\"x\", \"x\"]) == [1.0, 1.0]"
+              }
+            ]
+          },
+          "hint": "Hitung banyak butir per slice dulu.",
+          "solution": "def bobot_balik(slice_ids):\n    n = len(slice_ids)\n    if n == 0:\n        return []\n    hitung = {}\n    for s in slice_ids:\n        hitung[s] = hitung.get(s, 0) + 1\n    k = len(hitung)\n    return [round(n / (k * hitung[s]), 3) for s in slice_ids]",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-07-2-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `uji_dua_proporsi(k1, n1, k2, n2)` yang menghitung statistik z, yaitu `(k1/n1 - k2/n2)` dibagi `sqrt(p * (1 - p) * (1/n1 + 1/n2))` dengan `p = (k1 + k2) / (n1 + n2)`, dibulatkan tiga desimal.",
+          "note": "Kembalikan `None` bila salah satu ukuran nol atau penyebutnya nol.",
+          "filename": "solution.py",
+          "starter_code": "def uji_dua_proporsi(k1, n1, k2, n2):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "uji_dua_proporsi(30, 100, 20, 100)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert uji_dua_proporsi(30, 100, 20, 100) == 1.633"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "uji_dua_proporsi(0, 10, 0, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert uji_dua_proporsi(0, 10, 0, 10) is None"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "uji_dua_proporsi(5, 0, 5, 10)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert uji_dua_proporsi(5, 0, 5, 10) is None"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "uji_dua_proporsi(10, 100, 30, 100)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert uji_dua_proporsi(10, 100, 30, 100) == -3.536"
+              }
+            ]
+          },
+          "hint": "Proporsi gabungan dipakai pada galat baku.",
+          "solution": "def uji_dua_proporsi(k1, n1, k2, n2):\n    if n1 == 0 or n2 == 0:\n        return None\n    p = (k1 + k2) / (n1 + n2)\n    se = (p * (1 - p) * (1 / n1 + 1 / n2)) ** 0.5\n    if se == 0:\n        return None\n    return round((k1 / n1 - k2 / n2) / se, 3)",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang dilatih pohon galat untuk diprediksi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Apakah model salah pada tiap butir",
+              "description": ""
+            },
+            {
+              "label": "Label asli",
+              "description": ""
+            },
+            {
+              "label": "Probabilitas kelas",
+              "description": ""
+            },
+            {
+              "label": "Ukuran slice",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Indikator galat.",
+          "explanation": "Daun dengan laju galat tinggi dan ukuran cukup menjadi kandidat slice."
+        },
+        {
+          "q": "Berapa kira kira peluang paling sedikit satu alarm palsu di antara dua puluh uji pada tingkat lima persen tanpa koreksi?",
+          "code": null,
+          "options": [
+            {
+              "label": "Sekitar enam puluh empat persen",
+              "description": ""
+            },
+            {
+              "label": "Lima persen",
+              "description": ""
+            },
+            {
+              "label": "Nol",
+              "description": ""
+            },
+            {
+              "label": "Seratus persen",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Satu dikurangi sembilan puluh lima persen pangkat dua puluh.",
+          "explanation": "Simulasi memberi sekitar enam puluh delapan persen dan rumus memberi sekitar nol koma enam empat dua."
+        },
+        {
+          "q": "Apa harga koreksi Bonferroni?",
+          "code": null,
+          "options": [
+            {
+              "label": "Daya turun sehingga slice kecil yang benar benar buruk lebih mudah terlewat",
+              "description": ""
+            },
+            {
+              "label": "Lebih banyak alarm palsu",
+              "description": ""
+            },
+            {
+              "label": "Slice menghilang",
+              "description": ""
+            },
+            {
+              "label": "Data bertambah",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Ambang lebih ketat.",
+          "explanation": "Alarm palsu turun ke sekitar enam persen, dan daya pada selisih dua puluh poin masih tinggi tetapi turun pada selisih kecil."
+        },
+        {
+          "q": "Mengapa model terpisah untuk kelompok B berbahaya bila salah rute?",
+          "code": null,
+          "options": [
+            {
+              "label": "Pada kelompok A ia lebih buruk dari acak",
+              "description": ""
+            },
+            {
+              "label": "Ia selalu lambat",
+              "description": ""
+            },
+            {
+              "label": "Ia tidak dapat dilatih",
+              "description": ""
+            },
+            {
+              "label": "Ia mengubah label",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat kolom A.",
+          "explanation": "AUC model terpisah pada kelompok A sekitar nol koma empat lima sembilan."
+        },
+        {
+          "q": "Apa yang dilakukan pembobotan pada satu model linear yang tidak dapat melayani dua kelompok sekaligus?",
+          "code": null,
+          "options": [
+            {
+              "label": "Memindahkan kesalahan dari satu kelompok ke kelompok lain",
+              "description": ""
+            },
+            {
+              "label": "Menyelesaikan semua masalah",
+              "description": ""
+            },
+            {
+              "label": "Menghapus kelompok kecil",
+              "description": ""
+            },
+            {
+              "label": "Menaikkan AUC kedua kelompok",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan tiga bobot.",
+          "explanation": "Bobot dua puluh lima menaikkan B ke sekitar nol koma tujuh dua enam dan menurunkan A ke sekitar nol koma lima tujuh tiga."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Menerima aturan slice dari pohon galat tanpa uji. Lebih baik: Uji pada data lain dan hitung ukuran serta selisih terhadap sisanya.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Menerima aturan slice dari pohon galat tanpa uji.",
+          "fix": "Uji pada data lain dan hitung ukuran serta selisih terhadap sisanya."
+        },
+        {
+          "mistake": "Menguji banyak slice pada tingkat lima persen tanpa koreksi.",
+          "fix": "Pakai koreksi seperti Bonferroni atau konfirmasi pada data baru."
+        },
+        {
+          "mistake": "Memperbaiki satu slice tanpa memeriksa slice lain.",
+          "fix": "Nilai semua slice sebelum dan sesudah tiap perubahan."
+        }
+      ],
+      "summary": [
+        "Pohon galat dapat menemukan slice kombinasi fitur yang perlu diuji.",
+        "Uji ganda memerlukan koreksi, dengan harga berupa daya yang lebih rendah.",
+        "Interaksi atau model terpisah memperbaiki kelompok kecil, bila rute benar.",
+        "Pembobotan hanya memindahkan kesalahan pada model yang tidak cukup ekspresif."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Menguji dan memperbaiki slice: pohon galat, koreksi uji ganda, interaksi kelompok, dan pembobotan"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat data tempat hubungan label dibalik pada butir dengan fitur nomor dua di atas satu dan fitur nomor tiga di bawah nol, dihitung dari nol. Regresi logistik dilatih, lalu pohon kedalaman dua dengan daun minimum dua ratus dilatih untuk memprediksi indikator galat pada dua puluh ribu butir uji, dan tiap daun dicetak dengan ukuran dan laju galatnya."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.tree import DecisionTreeClassifier\nprint(\"pohon dangkal dilatih untuk memprediksi indikator galat, aturan daun menjadi kandidat slice, hubungan label dibalik pada butir dengan fitur dua di atas satu dan fitur tiga di bawah nol\")\nr = np.random.default_rng(1)\ndef buat(n):\n    X = r.normal(0, 1, (n, 5))\n    z = X[:, :3] @ np.array([1.0, 0.8, 0.6])\n    z = np.where((X[:, 2] > 1.0) & (X[:, 3] < 0.0), -z, z)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\nX, y = buat(5000); Xt, yt = buat(20000)\nm = LogisticRegression(max_iter=500).fit(X, y)\nerr = (m.predict(Xt) != yt).astype(int)\nt = DecisionTreeClassifier(max_depth=2, min_samples_leaf=200, random_state=0).fit(Xt, err)\nT = t.tree_\nprint(\"laju galat keseluruhan\", round(float(err.mean()), 3))\ndef jalur(n, aturan):\n    if T.children_left[n] == -1:\n        ln = int(T.n_node_samples[n])\n        idx = t.apply(Xt) == n\n        print(\" dan \".join(aturan) if aturan else \"semua\", \"| ukuran\", ln, \"| laju galat\", round(float(err[idx].mean()), 3))\n        return\n    f, b = T.feature[n], round(float(T.threshold[n]), 2)\n    jalur(T.children_left[n], aturan + [\"fitur \" + str(f) + \" <= \" + str(b)])\n    jalur(T.children_right[n], aturan + [\"fitur \" + str(f) + \" > \" + str(b)])\njalur(0, [])"
+          },
+          {
+            "type": "text",
+            "source": "Kode mengulang dua ratus kali: dua puluh slice kandidat berukuran seratus diambil dari data dengan laju galat dua puluh lima persen merata, tiap slice diuji terhadap sisanya dengan uji dua proporsi. Dihitung berapa slice ditandai dengan dan tanpa koreksi Bonferroni, lalu daya mendeteksi slice yang laju galatnya benar benar empat puluh lima persen pada ukuran seratus dan empat ratus."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom scipy import stats\nprint(\"dua ratus pengulangan: dua puluh slice kandidat berukuran seratus dari data tanpa slice bermasalah, uji dua proporsi tiap slice terhadap sisanya, berapa slice yang ditandai pada tingkat lima persen tanpa koreksi dan dengan koreksi Bonferroni, lalu daya mendeteksi satu slice yang benar benar buruk\")\nr = np.random.default_rng(0)\ndef zuji(k1, n1, k2, n2):\n    p = (k1 + k2) / (n1 + n2)\n    se = math.sqrt(p * (1 - p) * (1 / n1 + 1 / n2))\n    return (k1 / n1 - k2 / n2) / se\nbebas, bonf, jumlah = 0, 0, []\nfor _ in range(200):\n    e = r.random(2000) < 0.25\n    ps = []\n    for i in range(20):\n        a = e[i * 100:(i + 1) * 100]; b = np.concatenate([e[:i * 100], e[(i + 1) * 100:]])\n        z = zuji(a.sum(), 100, b.sum(), len(b))\n        ps.append(1 - stats.norm.cdf(z))\n    ps = np.array(ps)\n    jumlah.append((ps < 0.05).sum())\n    bebas += int((ps < 0.05).any()); bonf += int((ps < 0.05 / 20).any())\nprint(\"rata rata slice ditandai per pengulangan tanpa koreksi\", round(float(np.mean(jumlah)), 3))\nprint(\"pengulangan dengan paling sedikit satu slice ditandai, tanpa koreksi\", round(bebas / 200, 3), \"dengan Bonferroni\", round(bonf / 200, 3))\nfor ukuran in (100, 400):\n    hit = 0\n    for _ in range(200):\n        a = r.random(ukuran) < 0.45; b = r.random(2000) < 0.25\n        hit += int((1 - stats.norm.cdf(zuji(a.sum(), ukuran, b.sum(), 2000))) < 0.05 / 20)\n    print(\"daya mendeteksi slice dengan laju galat nol koma empat lima, ukuran\", ukuran, \"dengan Bonferroni\", round(hit / 200, 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membandingkan tiga cara menangani kelompok B yang kecil: model gabungan, model gabungan dengan indikator kelompok dan interaksi indikator dengan tiap fitur, dan model terpisah yang dilatih hanya pada butir B. AUC dihitung pada kelompok A dan B dari dua puluh ribu butir uji, tiga ribu butir latih, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nWA = np.array([1.0, 0.8, 0.6, 0.4])\nWB = np.array([0.2, -0.8, 0.6, -0.4])\ndef buat(r, n, pb=0.1):\n    g = (r.random(n) < pb).astype(int)\n    X = r.normal(0, 1, (n, 4))\n    z = np.where(g == 1, X @ WB, X @ WA)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"tiga cara menangani kelompok kecil B: model gabungan, model gabungan dengan indikator kelompok dan interaksi, dan model terpisah hanya untuk B, AUC pada kelompok A dan B dari dua puluh ribu butir uji, tiga ribu butir latih, rata rata sepuluh ulangan\")\nprint(\"cara | AUC kelompok A | AUC kelompok B\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y, g = buat(r, 3000); Xt, yt, gt = buat(r, 20000)\n    gabung = LogisticRegression(max_iter=500).fit(X, y)\n    pg = gabung.predict_proba(Xt)[:, 1]\n    F = lambda X, g: np.hstack([X, g[:, None], X * g[:, None]])\n    inter = LogisticRegression(max_iter=500).fit(F(X, g), y)\n    pi = inter.predict_proba(F(Xt, gt))[:, 1]\n    sep = LogisticRegression(max_iter=500).fit(X[g == 1], y[g == 1])\n    ps = sep.predict_proba(Xt)[:, 1]\n    for nama, p in ((\"model gabungan\", pg), (\"gabungan dengan interaksi\", pi), (\"model terpisah untuk B\", ps)):\n        res.setdefault(nama, []).append((roc_auc_score(yt[gt == 0], p[gt == 0]), roc_auc_score(yt[gt == 1], p[gt == 1])))\nfor nama, v in res.items():\n    print(nama, *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode melatih regresi logistik gabungan dengan butir kelompok B diberi bobot satu, lima, dan dua puluh lima kali lipat dibanding kelompok A. AUC kelompok A dan B dari dua puluh ribu butir uji, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nWA = np.array([1.0, 0.8, 0.6, 0.4])\nWB = np.array([0.2, -0.8, 0.6, -0.4])\ndef buat(r, n, pb=0.1):\n    g = (r.random(n) < pb).astype(int)\n    X = r.normal(0, 1, (n, 4))\n    z = np.where(g == 1, X @ WB, X @ WA)\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"pembobotan ulang: butir kelompok B diberi bobot lebih besar pada model gabungan linear, bobot nol koma lima sampai dua puluh lima kali lipat, AUC kelompok A dan B, rata rata sepuluh ulangan\")\nprint(\"bobot B | AUC kelompok A | AUC kelompok B\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    X, y, g = buat(r, 3000); Xt, yt, gt = buat(r, 20000)\n    for w in (1, 5, 25):\n        bobot = np.where(g == 1, w, 1.0)\n        p = LogisticRegression(max_iter=500).fit(X, y, sample_weight=bobot).predict_proba(Xt)[:, 1]\n        res.setdefault(w, []).append((roc_auc_score(yt[gt == 0], p[gt == 0]), roc_auc_score(yt[gt == 1], p[gt == 1])))\nfor w, v in res.items():\n    print(w, *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          }
+        ]
+      }
+    },
+    {
+      "lesson_id": "H5-07-3",
+      "title": "Slice dalam praktik: ambang per kelompok, nilai kosong, perbandingan versi, dan batas yang dapat dicapai",
+      "estimated_minutes": 35,
+      "read_minutes": 10,
+      "objectives": [
+        "Membandingkan TPR dan FPR antar kelompok pada ambang bersama dan ambang per kelompok",
+        "Menjadikan pola nilai kosong sebagai slice",
+        "Membandingkan dua versi model slice demi slice",
+        "Memisahkan slice yang sulit karena derau label dari slice yang dilayani buruk"
+      ],
+      "parts": [
+        {
+          "part_no": 1,
+          "title": "Slice yang sering diperiksa",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Slice yang sering diperiksa\n\nBeberapa slice muncul di hampir semua proyek: kelompok pengguna, pola nilai kosong, periode waktu, dan sumber data. Pelajaran ini membahas empat contoh dengan keputusan yang berbeda: menetapkan ambang, memahami pola nilai kosong, memutuskan rilis versi baru, dan menilai apakah angka rendah pada satu slice adalah kesalahan model."
+            },
+            {
+              "type": "text",
+              "markdown": "## Ambang bersama dan kelompok\n\nSatu ambang untuk semua kelompok memberi laju positif benar dan positif palsu yang berbeda antar kelompok bila laju dasar atau sebaran skornya berbeda. Itu bukan selalu kesalahan model, tetapi pembuat keputusan perlu melihatnya. Alternatif adalah ambang per kelompok yang dipilih pada data validasi untuk menyamakan satu ukuran, misalnya laju positif benar."
+            },
+            {
+              "type": "code_example",
+              "filename": "ambang_per_kelompok.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"dua kelompok dengan laju positif dasar berbeda dan hubungan fitur yang sama, TPR dan FPR per kelompok pada ambang bersama lawan ambang per kelompok yang menyamakan TPR pada nol koma delapan di data validasi, rata rata sepuluh ulangan\")\nprint(\"cara | TPR kelompok satu | FPR kelompok satu | TPR kelompok dua | FPR kelompok dua\")\nres = {\"ambang bersama nol koma lima\": [], \"ambang per kelompok\": []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        g = (r.random(n) < 0.3).astype(int)\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4]) + np.where(g == 1, -1.2, 0.0)\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\n    X, y, g = buat(4000); Xv, yv, gv = buat(10000); Xt, yt, gt = buat(20000)\n    m = LogisticRegression(max_iter=500).fit(np.hstack([X, g[:, None]]), y)\n    pv = m.predict_proba(np.hstack([Xv, gv[:, None]]))[:, 1]; pt = m.predict_proba(np.hstack([Xt, gt[:, None]]))[:, 1]\n    th = {}\n    for k in (0, 1):\n        pos = np.sort(pv[(gv == k) & (yv == 1)])\n        th[k] = pos[int(0.2 * len(pos))]\n    row1, row2 = [], []\n    for k in (0, 1):\n        mk = gt == k\n        for nama, t in ((\"ambang bersama nol koma lima\", 0.5), (\"ambang per kelompok\", th[k])):\n            pr = pt[mk] > t; yy = yt[mk]\n            res[nama].append((k, pr[yy == 1].mean(), pr[yy == 0].mean()))\nfor nama, v in res.items():\n    v = np.array(v)\n    a = [v[v[:, 0] == k][:, 1:].mean(axis=0) for k in (0, 1)]\n    print(nama, round(float(a[0][0]), 3), round(float(a[0][1]), 3), round(float(a[1][0]), 3), round(float(a[1][1]), 3))",
+              "expected_output_note": "dua kelompok dengan laju positif dasar berbeda dan hubungan fitur yang sama, TPR dan FPR per kelompok pada ambang bersama lawan ambang per kelompok yang menyamakan TPR pada nol koma delapan di data validasi, rata rata sepuluh ulangan\ncara | TPR kelompok satu | FPR kelompok satu | TPR kelompok dua | FPR kelompok dua\nambang bersama nol koma lima 0.726 0.262 0.471 0.099\nambang per kelompok 0.803 0.35 0.81 0.35",
+              "explanation": "Kode membuat dua kelompok dengan hubungan fitur yang sama tetapi laju positif dasar berbeda, kelompok dua sebesar tiga puluh persen data dengan laju lebih rendah. Dibandingkan TPR dan FPR tiap kelompok pada ambang bersama nol koma lima dengan ambang per kelompok yang menyamakan TPR sekitar nol koma delapan pada data validasi, rata rata sepuluh ulangan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca ambang per kelompok\n\nPada ambang bersama TPR kelompok satu sekitar nol koma tujuh dua enam dan FPR sekitar nol koma dua enam dua. TPR kelompok dua hanya sekitar nol koma empat tujuh satu dengan FPR sekitar nol koma nol sembilan sembilan. Dengan ambang per kelompok TPR menjadi sekitar nol koma delapan nol tiga dan nol koma delapan satu nol, sedangkan FPR keduanya sekitar nol koma tiga lima nol."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti ambang per kelompok\n\nAmbang bersama membuat kelompok dua hanya tertangkap sekitar separuh kasus positifnya, dengan FPR yang rendah. Menyamakan TPR menaikkan FPR kelompok dua dari sekitar sepuluh persen ke tiga puluh lima persen, dan FPR kelompok satu dari dua puluh enam ke tiga puluh lima persen. Setiap pilihan memindahkan biaya antar kelompok. Penyamaan FPR yang hampir persis pada contoh ini kemungkinan besar akibat hubungan yang saya buat sama untuk kedua kelompok, meski tidak saya uji secara terpisah, dan tidak dapat diharapkan pada data nyata. Keputusan antara ukuran keadilan yang mana bukan keputusan teknis semata dan perlu melibatkan pihak yang terdampak."
+            },
+            {
+              "type": "text",
+              "markdown": "## Pola nilai kosong sebagai slice\n\nNilai kosong sering tidak seragam: sebagian butir lengkap dan sebagian kehilangan beberapa fitur. Butir dengan lebih banyak nilai kosong biasanya memberi informasi lebih sedikit, sehingga model yang diisi dengan rata rata akan lebih buruk di sana. Mengiris data menurut banyak nilai kosong menunjukkan seberapa besar kerugiannya."
+            },
+            {
+              "type": "code_example",
+              "filename": "slice_nilai_kosong.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"slice menurut banyaknya fitur yang kosong: tiga fitur masing masing kosong secara acak dengan peluang nol koma dua, diisi rata rata latih, AUC per slice dan ukurannya, rata rata sepuluh ulangan\")\nprint(\"banyak fitur kosong | porsi data | AUC\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 3))\n        z = X @ np.array([1.0, 0.8, 0.6])\n        y = (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n        kosong = r.random((n, 3)) < 0.2\n        return X, y, kosong\n    X, y, k = buat(4000); Xt, yt, kt = buat(20000)\n    Xk = np.where(k, np.nan, X); Xtk = np.where(kt, np.nan, Xt)\n    rata = np.nanmean(Xk, axis=0)\n    A = np.where(np.isnan(Xk), rata, Xk); B = np.where(np.isnan(Xtk), rata, Xtk)\n    p = LogisticRegression(max_iter=500).fit(A, y).predict_proba(B)[:, 1]\n    n = kt.sum(1)\n    for c in (0, 1, 2):\n        mk = (n == c) if c < 2 else (n >= 2)\n        res.setdefault(c, []).append((mk.mean(), roc_auc_score(yt[mk], p[mk])))\nfor c, v in res.items():\n    print(c if c < 2 else \"dua atau lebih\", *[round(float(a), 3) for a in np.mean(v, axis=0)])",
+              "expected_output_note": "slice menurut banyaknya fitur yang kosong: tiga fitur masing masing kosong secara acak dengan peluang nol koma dua, diisi rata rata latih, AUC per slice dan ukurannya, rata rata sepuluh ulangan\nbanyak fitur kosong | porsi data | AUC\n0 0.515 0.801\n1 0.382 0.744\ndua atau lebih 0.103 0.655",
+              "explanation": "Kode membuat data dengan tiga fitur yang masing masing kosong secara acak dengan peluang nol koma dua, mengisi nilai kosong dengan rata rata latih, dan menghitung AUC menurut banyak fitur kosong pada tiap butir uji, bersama porsi data tiap slice. Rata rata sepuluh ulangan."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa yang terjadi pada TPR kelompok dua pada ambang bersama dalam contoh?",
+            "options": [
+              "Hanya sekitar nol koma empat tujuh satu, jauh di bawah kelompok satu",
+              "Sama dengan kelompok satu"
+            ],
+            "answer_index": 0,
+            "explanation": "TPR kelompok satu sekitar nol koma tujuh dua enam pada ambang yang sama.",
+            "derived_from_quiz": 0
+          }
+        },
+        {
+          "part_no": 2,
+          "title": "Membaca slice nilai kosong",
+          "read_minutes": 4,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca slice nilai kosong\n\nButir tanpa nilai kosong berporsi sekitar nol koma lima satu lima dan memberi AUC sekitar nol koma delapan nol satu. Butir dengan satu fitur kosong berporsi sekitar nol koma tiga delapan dua dengan AUC sekitar nol koma tujuh empat empat. Butir dengan dua atau lebih fitur kosong berporsi sekitar nol koma satu nol tiga dengan AUC sekitar nol koma enam lima lima."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti slice nilai kosong\n\nAUC turun sekitar enam poin untuk satu fitur yang hilang dan sekitar sembilan poin lagi untuk dua atau lebih, sehingga butir dengan lebih banyak nilai kosong dilayani lebih buruk. Slice dengan dua atau lebih fitur kosong hanya sepersepuluh data tetapi memiliki AUC lebih dari empat belas poin di bawah slice lengkap. Itu tidak mengejutkan karena informasi memang hilang. Pemantauan di produksi perlu menghitung porsi tiap slice, karena bila nilai kosong naik, metrik agregat turun walau modelnya tidak berubah."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membandingkan dua versi\n\nKeputusan merilis versi baru biasanya didasarkan pada metrik agregat. Padahal dua model dengan metrik agregat yang sama dapat berbeda jauh pada slice. Perbandingan slice demi slice menunjukkan di mana versi baru lebih baik dan di mana lebih buruk, sehingga keputusan dapat mempertimbangkan slice mana yang penting."
+            },
+            {
+              "type": "code_example",
+              "filename": "banding_versi_slice.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"model lama regresi logistik dan model baru boosting dibandingkan secara agregat dan pada delapan slice, dua kelompok kali empat kuantil fitur tiga, empat ribu butir latih dan dua puluh ribu butir uji, satu pembangkitan tunggal, slice yang memburuk lebih dari satu poin\")\nr = np.random.default_rng(3)\ndef buat(n):\n    g = (r.random(n) < 0.3).astype(int)\n    X = r.normal(0, 1, (n, 5))\n    z = np.where(g == 1, X[:, :3] @ np.array([0.4, 0.8, 0.6]), X[:, :3] @ np.array([1.0, 0.8, 0.6]) + 0.8 * np.sin(2 * X[:, 3]))\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\nX, y, g = buat(4000); Xt, yt, gt = buat(20000)\nF = lambda X, g: np.hstack([X, g[:, None]])\npl = LogisticRegression(max_iter=500).fit(F(X, g), y).predict_proba(F(Xt, gt))[:, 1]\npb = GradientBoostingClassifier(n_estimators=80, max_depth=3, random_state=0).fit(F(X, g), y).predict_proba(F(Xt, gt))[:, 1]\nprint(\"AUC agregat lama\", round(roc_auc_score(yt, pl), 3), \"baru\", round(roc_auc_score(yt, pb), 3))\nbatas = np.quantile(Xt[:, 3], [0.25, 0.5, 0.75]); kb = np.digitize(Xt[:, 3], batas)\nburuk = 0\nprint(\"kelompok | kuantil | ukuran | AUC lama | AUC baru | perubahan\")\nfor k in (0, 1):\n    for q in range(4):\n        mk = (gt == k) & (kb == q)\n        a, b = roc_auc_score(yt[mk], pl[mk]), roc_auc_score(yt[mk], pb[mk])\n        buruk += int(b < a - 0.01)\n        print(k, q, int(mk.sum()), round(a, 3), round(b, 3), round(b - a, 3))\nprint(\"slice yang memburuk lebih dari satu poin\", buruk, \"dari delapan\")",
+              "expected_output_note": "model lama regresi logistik dan model baru boosting dibandingkan secara agregat dan pada delapan slice, dua kelompok kali empat kuantil fitur tiga, empat ribu butir latih dan dua puluh ribu butir uji, satu pembangkitan tunggal, slice yang memburuk lebih dari satu poin\nAUC agregat lama 0.782 baru 0.782\nkelompok | kuantil | ukuran | AUC lama | AUC baru | perubahan\n0 0 3458 0.784 0.792 0.008\n0 1 3454 0.807 0.798 -0.009\n0 2 3462 0.808 0.798 -0.01\n0 3 3520 0.792 0.798 0.006\n1 0 1542 0.76 0.748 -0.012\n1 1 1546 0.748 0.741 -0.007\n1 2 1538 0.736 0.725 -0.011\n1 3 1480 0.747 0.736 -0.011\nslice yang memburuk lebih dari satu poin 3 dari delapan",
+              "explanation": "Kode membandingkan regresi logistik sebagai versi lama dan boosting sebagai versi baru pada data dengan dua kelompok. Dihitung AUC agregat dan AUC pada delapan slice, dua kelompok dikali empat kuantil fitur nomor tiga, pada dua puluh ribu butir uji, satu pembangkitan tunggal. Dihitung berapa slice yang memburuk lebih dari satu poin."
+            },
+            {
+              "type": "text",
+              "markdown": "## Membaca banding versi\n\nAUC agregat versi lama dan baru sama, sekitar nol koma tujuh delapan dua. Pada tingkat slice dua slice naik, sekitar nol koma nol nol enam dan nol koma nol nol delapan, dan enam slice turun, dengan penurunan sekitar nol koma nol nol tujuh sampai nol koma nol satu dua. Tiga slice turun lebih dari satu poin."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti banding versi\n\nMetrik agregat yang identik menyembunyikan bahwa enam dari delapan slice memburuk sedikit. Saya tidak menguji mengapa AUC agregat tidak ikut turun, dan salah satu kemungkinannya adalah bahwa urutan antar slice pada model baru lebih baik, tetapi itu tidak diperiksa. Karena hanya satu pembangkitan data, selisih sekecil satu poin per slice masih dalam derau. Aturan yang baik adalah menetapkan lebih dulu slice yang tidak boleh turun lebih dari batas tertentu, lalu memeriksa dengan selang ketidakpastian."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas yang dapat dicapai\n\nSlice dengan metrik rendah tidak selalu berarti model gagal melayaninya. Bila labelnya sendiri berderau, tidak ada model yang dapat mencapai angka tinggi. Untuk membedakan, bandingkan metrik model dengan batas yang dapat dicapai pada slice itu, misalnya metrik pemodel sempurna yang mengetahui peluang sebenarnya, bila dapat diperkirakan."
+            },
+            {
+              "type": "code_example",
+              "filename": "batas_dicapai.py",
+              "runnable": true,
+              "code": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"kelompok B memiliki label yang lebih berderau, hubungan dasar sama, AUC model dibandingkan dengan AUC pemodel sempurna yang mengetahui peluang sebenarnya, rata rata sepuluh ulangan\")\nprint(\"kelompok | AUC model | AUC pemodel sempurna | selisih\")\nres = {0: [], 1: []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        g = (r.random(n) < 0.3).astype(int)\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4])\n        ps = 1 / (1 + np.exp(-z))\n        pn = np.where(g == 1, 0.5 + (ps - 0.5) * 0.4, ps)\n        return X, (r.random(n) < pn).astype(int), g, pn\n    X, y, g, _ = buat(4000); Xt, yt, gt, pn = buat(20000)\n    p = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    for k in (0, 1):\n        mk = gt == k\n        res[k].append((roc_auc_score(yt[mk], p[mk]), roc_auc_score(yt[mk], pn[mk])))\nfor k, v in res.items():\n    a = np.mean(v, axis=0)\n    print(k, round(float(a[0]), 3), round(float(a[1]), 3), round(float(a[1] - a[0]), 3))",
+              "expected_output_note": "kelompok B memiliki label yang lebih berderau, hubungan dasar sama, AUC model dibandingkan dengan AUC pemodel sempurna yang mengetahui peluang sebenarnya, rata rata sepuluh ulangan\nkelompok | AUC model | AUC pemodel sempurna | selisih\n0 0.809 0.81 0.001\n1 0.628 0.628 0.0",
+              "explanation": "Kode membuat dua kelompok dengan hubungan dasar sama tetapi label kelompok B lebih berderau. AUC model dibandingkan dengan AUC pemodel sempurna yang memakai peluang sebenarnya pada tiap kelompok, dua puluh ribu butir uji, rata rata sepuluh ulangan."
+            }
+          ],
+          "quick_check": {
+            "question": "Apa kompromi menyamakan TPR antar kelompok pada contoh?",
+            "options": [
+              "Akurasi naik pada semua kelompok",
+              "FPR kedua kelompok naik menjadi sekitar nol koma tiga lima"
+            ],
+            "answer_index": 1,
+            "explanation": "FPR kelompok dua naik dari sekitar nol koma nol sembilan sembilan dan kelompok satu dari sekitar nol koma dua enam dua.",
+            "derived_from_quiz": 1
+          }
+        },
+        {
+          "part_no": 3,
+          "title": "Membaca batas dicapai",
+          "read_minutes": 3,
+          "blocks": [
+            {
+              "type": "text",
+              "markdown": "## Membaca batas dicapai\n\nPada kelompok A AUC model sekitar nol koma delapan nol sembilan dan AUC pemodel sempurna sekitar nol koma delapan satu nol. Pada kelompok B AUC model dan pemodel sempurna sama, sekitar nol koma enam dua delapan. Selisih keduanya sekitar nol pada kedua kelompok."
+            },
+            {
+              "type": "text",
+              "markdown": "## Arti batas dicapai\n\nAUC kelompok B jauh lebih rendah, tetapi bukan karena model melayaninya dengan buruk: pemodel sempurna pun hanya mencapai angka yang sama. Memperbaiki model tidak menolong. Yang menolong adalah memperbaiki label atau mengumpulkan fitur yang lebih informatif. Pada data nyata pemodel sempurna tidak tersedia, dan batas dicapai hanya dapat diperkirakan, misalnya dari kesepakatan antar pemberi label."
+            },
+            {
+              "type": "text",
+              "markdown": "## Memilih slice untuk dipantau\n\nDaftar slice yang dipantau sebaiknya pendek dan bermakna, bukan semua kombinasi yang mungkin. Pilih slice yang punya alasan bisnis atau risiko, slice yang pernah gagal, dan beberapa slice teknis seperti pola nilai kosong dan sumber data. Tiap slice memerlukan ukuran minimum, metrik, dan ambang peringatan yang ditulis jelas. Daftar yang terlalu panjang menghasilkan alarm yang diabaikan orang."
+            },
+            {
+              "type": "text",
+              "markdown": "## Slice dan keputusan rilis\n\nKeputusan rilis dapat dituliskan sebagai aturan sederhana: metrik utama agregat tidak boleh turun, dan tidak ada slice wajib yang turun melebihi batasnya. Aturan ini membuat keputusan dapat diperiksa dan tidak bergantung pada ingatan. Bila ada slice yang memburuk karena alasan yang disengaja, catat alasannya dan siapa yang menyetujui."
+            },
+            {
+              "type": "text",
+              "markdown": "## Menghubungkan ke pemantauan\n\nSlice yang dievaluasi offline juga perlu dipantau di produksi. Porsi tiap slice dapat berubah, dan metrik agregat akan bergerak tanpa ada perubahan pada model. Catat proporsi slice pada tiap periode bersama metriknya, dan bandingkan dengan proporsi pada data uji. Modul tentang deployment akan melanjutkan pembahasan ini pada sisi pemantauan sistem yang berjalan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Kejujuran tentang slice yang tidak diukur\n\nTidak semua slice dapat diukur, karena label atau atribut kelompok tidak selalu tersedia. Katakan dengan jelas slice mana yang tidak diukur dan mengapa, supaya pembaca laporan tidak menganggap ketiadaan angka sebagai ketiadaan masalah. Kadang pengumpulan atribut yang tepat dan sah adalah langkah pertama sebelum evaluasi slice dapat dilakukan."
+            },
+            {
+              "type": "text",
+              "markdown": "## Batas contoh\n\nContoh ini terbatas. Semua data adalah simulasi. Contoh ambang per kelompok sengaja memakai hubungan yang sama pada kedua kelompok, sehingga hasil FPR sama hanyalah akibat rancangan data dan tidak dapat diharapkan pada data nyata. Contoh banding versi memakai satu pembangkitan data sehingga selisih kecil tidak dapat dianggap pasti. Pemodel sempurna pada contoh batas dicapai tidak tersedia di dunia nyata."
+            }
+          ],
+          "quick_check": {
+            "question": "Bagaimana AUC berubah menurut banyak fitur yang hilang pada contoh nilai kosong?",
+            "options": [
+              "Turun sekitar enam poin untuk satu fitur hilang dan lebih dalam untuk dua atau lebih",
+              "Tidak berubah"
+            ],
+            "answer_index": 0,
+            "explanation": "Dari sekitar nol koma delapan nol satu ke nol koma tujuh empat empat ke nol koma enam lima lima.",
+            "derived_from_quiz": 2
+          }
+        }
+      ],
+      "exercises": [
+        {
+          "type": "exercise",
+          "id": "H5-07-3-ex1",
+          "level": "mudah",
+          "level_label": "Mudah",
+          "instruction": "Tulis fungsi `selisih_slice(lama, baru)` yang menerima dua kamus slice ke metrik dan mengembalikan kamus selisih `baru - lama` dibulatkan tiga desimal untuk slice yang ada di kedua kamus.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def selisih_slice(lama, baru):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "selisih_slice({\"a\": 0.8, \"b\": 0.7}, {\"a\": 0.8...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_slice({\"a\": 0.8, \"b\": 0.7}, {\"a\": 0.85, \"c\": 0.9}) == {\"a\": 0.05}"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "selisih_slice({}, {})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_slice({}, {}) == {}"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "selisih_slice({\"a\": 0.8}, {\"a\": 0.7})",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert selisih_slice({\"a\": 0.8}, {\"a\": 0.7}) == {\"a\": -0.1}"
+              }
+            ]
+          },
+          "hint": "Telusuri kunci `lama` dan lewati yang tidak ada di `baru`.",
+          "solution": "def selisih_slice(lama, baru):\n    return {s: round(baru[s] - lama[s], 3) for s in lama if s in baru}",
+          "title": "Latihan 1"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-07-3-ex2",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `slice_memburuk(lama, baru, toleransi)` yang mengembalikan daftar terurut nama slice yang ada di kedua kamus dan nilai barunya lebih kecil dari nilai lama dikurangi `toleransi`.",
+          "note": null,
+          "filename": "solution.py",
+          "starter_code": "def slice_memburuk(lama, baru, toleransi):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "slice_memburuk({\"a\": 0.8, \"b\": 0.7, \"c\": 0.6}...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert slice_memburuk({\"a\": 0.8, \"b\": 0.7, \"c\": 0.6}, {\"a\": 0.79, \"b\": 0.65, \"c\": 0.7}, 0.02) == [\"b\"]"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "slice_memburuk({\"a\": 0.5}, {\"a\": 0.5}, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert slice_memburuk({\"a\": 0.5}, {\"a\": 0.5}, 0) == []"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "slice_memburuk({\"a\": 0.5}, {}, 0)",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert slice_memburuk({\"a\": 0.5}, {}, 0) == []"
+              }
+            ]
+          },
+          "hint": "Gunakan perbandingan tegas dan urutkan hasilnya.",
+          "solution": "def slice_memburuk(lama, baru, toleransi):\n    return sorted(s for s in lama if s in baru and baru[s] < lama[s] - toleransi)",
+          "title": "Latihan 2"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-07-3-ex3",
+          "level": "sedang",
+          "level_label": "Sedang",
+          "instruction": "Tulis fungsi `tpr_fpr(y, pred)` yang mengembalikan pasangan laju positif benar dan laju positif palsu dibulatkan tiga desimal.",
+          "note": "Bila penyebut nol, nilainya `0.0`.",
+          "filename": "solution.py",
+          "starter_code": "def tpr_fpr(y, pred):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "tpr_fpr([1, 1, 0, 0], [1, 0, 1, 0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tpr_fpr([1, 1, 0, 0], [1, 0, 1, 0]) == (0.5, 0.5)"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "tpr_fpr([1, 1], [1, 1])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tpr_fpr([1, 1], [1, 1]) == (1.0, 0.0)"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "tpr_fpr([0, 0], [0, 0])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tpr_fpr([0, 0], [0, 0]) == (0.0, 0.0)"
+              },
+              {
+                "id": 4,
+                "name": "Kasus 4",
+                "label": "tpr_fpr([], [])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert tpr_fpr([], []) == (0.0, 0.0)"
+              }
+            ]
+          },
+          "hint": "Hitung empat sel tabel kebingungan lebih dulu.",
+          "solution": "def tpr_fpr(y, pred):\n    tp = sum(1 for a, b in zip(y, pred) if a == 1 and b == 1)\n    fn = sum(1 for a, b in zip(y, pred) if a == 1 and b == 0)\n    fp = sum(1 for a, b in zip(y, pred) if a == 0 and b == 1)\n    tn = sum(1 for a, b in zip(y, pred) if a == 0 and b == 0)\n    tpr = tp / (tp + fn) if tp + fn else 0.0\n    fpr = fp / (fp + tn) if fp + tn else 0.0\n    return (round(tpr, 3), round(fpr, 3))",
+          "title": "Latihan 3"
+        },
+        {
+          "type": "exercise",
+          "id": "H5-07-3-ex4",
+          "level": "menantang",
+          "level_label": "Tantangan",
+          "instruction": "Tulis fungsi `pola_kosong(baris)` yang menerima daftar baris dengan nilai `None` sebagai nilai kosong, dan mengembalikan kamus dari pola ke jumlah baris.",
+          "note": "Pola adalah teks dengan satu karakter per kolom: `\"1\"` bila kosong dan `\"0\"` bila ada.",
+          "filename": "solution.py",
+          "starter_code": "def pola_kosong(baris):\n    # TODO: implementasikan\n    pass",
+          "tests": {
+            "setup": "",
+            "cases": [
+              {
+                "id": 1,
+                "name": "Kasus 1",
+                "label": "pola_kosong([[1, None, 3], [None, 2, 3], [1, ...",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pola_kosong([[1, None, 3], [None, 2, 3], [1, None, 3]]) == {\"010\": 2, \"100\": 1}"
+              },
+              {
+                "id": 2,
+                "name": "Kasus 2",
+                "label": "pola_kosong([])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pola_kosong([]) == {}"
+              },
+              {
+                "id": 3,
+                "name": "Kasus 3",
+                "label": "pola_kosong([[1, 2]])",
+                "pass_message": "Lolos",
+                "fail_hint": null,
+                "code": "assert pola_kosong([[1, 2]]) == {\"00\": 1}"
+              }
+            ]
+          },
+          "hint": "Bangun teks pola dengan `join` lalu hitung dengan kamus.",
+          "solution": "def pola_kosong(baris):\n    out = {}\n    for b in baris:\n        kunci = \"\".join(\"1\" if v is None else \"0\" for v in b)\n        out[kunci] = out.get(kunci, 0) + 1\n    return out",
+          "title": "Latihan 4"
+        }
+      ],
+      "quiz": [
+        {
+          "q": "Apa yang terjadi pada TPR kelompok dua pada ambang bersama dalam contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Hanya sekitar nol koma empat tujuh satu, jauh di bawah kelompok satu",
+              "description": ""
+            },
+            {
+              "label": "Sama dengan kelompok satu",
+              "description": ""
+            },
+            {
+              "label": "Nol",
+              "description": ""
+            },
+            {
+              "label": "Satu",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan dua kelompok.",
+          "explanation": "TPR kelompok satu sekitar nol koma tujuh dua enam pada ambang yang sama."
+        },
+        {
+          "q": "Apa kompromi menyamakan TPR antar kelompok pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "FPR kedua kelompok naik menjadi sekitar nol koma tiga lima",
+              "description": ""
+            },
+            {
+              "label": "Akurasi naik pada semua kelompok",
+              "description": ""
+            },
+            {
+              "label": "FPR turun",
+              "description": ""
+            },
+            {
+              "label": "Tidak ada kompromi",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat FPR sebelum dan sesudah.",
+          "explanation": "FPR kelompok dua naik dari sekitar nol koma nol sembilan sembilan dan kelompok satu dari sekitar nol koma dua enam dua."
+        },
+        {
+          "q": "Bagaimana AUC berubah menurut banyak fitur yang hilang pada contoh nilai kosong?",
+          "code": null,
+          "options": [
+            {
+              "label": "Turun sekitar enam poin untuk satu fitur hilang dan lebih dalam untuk dua atau lebih",
+              "description": ""
+            },
+            {
+              "label": "Tidak berubah",
+              "description": ""
+            },
+            {
+              "label": "Turun sekitar tiga puluh poin untuk satu fitur",
+              "description": ""
+            },
+            {
+              "label": "Naik",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Tiga baris.",
+          "explanation": "Dari sekitar nol koma delapan nol satu ke nol koma tujuh empat empat ke nol koma enam lima lima."
+        },
+        {
+          "q": "Apa yang ditunjukkan perbandingan versi pada contoh?",
+          "code": null,
+          "options": [
+            {
+              "label": "Metrik agregat sama menyembunyikan enam slice yang sedikit memburuk",
+              "description": ""
+            },
+            {
+              "label": "Versi baru lebih baik di semua slice",
+              "description": ""
+            },
+            {
+              "label": "Versi baru gagal total",
+              "description": ""
+            },
+            {
+              "label": "Slice tidak berguna",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Bandingkan agregat dengan slice.",
+          "explanation": "AUC agregat sama pada sekitar nol koma tujuh delapan dua sedangkan enam dari delapan slice turun."
+        },
+        {
+          "q": "Mengapa AUC rendah pada kelompok B tidak menandakan model buruk pada contoh batas dicapai?",
+          "code": null,
+          "options": [
+            {
+              "label": "Pemodel sempurna pun hanya mencapai sekitar nol koma enam dua delapan",
+              "description": ""
+            },
+            {
+              "label": "Model B terlalu kecil",
+              "description": ""
+            },
+            {
+              "label": "Data B terlalu banyak",
+              "description": ""
+            },
+            {
+              "label": "Fitur B hilang",
+              "description": ""
+            }
+          ],
+          "answer_index": 0,
+          "hint": "Lihat kolom pemodel sempurna.",
+          "explanation": "Selisih model dan pemodel sempurna sekitar nol pada kedua kelompok."
+        }
+      ],
+      "author_note": {
+        "text": "Hindari: Memilih satu ambang untuk semua kelompok tanpa melihat TPR dan FPR per kelompok. Lebih baik: Hitung TPR dan FPR tiap kelompok dan diskusikan ukuran yang dipakai.",
+        "source": "common_mistake"
+      },
+      "common_mistakes": [
+        {
+          "mistake": "Memilih satu ambang untuk semua kelompok tanpa melihat TPR dan FPR per kelompok.",
+          "fix": "Hitung TPR dan FPR tiap kelompok dan diskusikan ukuran yang dipakai."
+        },
+        {
+          "mistake": "Merilis versi baru karena metrik agregat sama atau naik.",
+          "fix": "Bandingkan slice demi slice dan tetapkan slice yang tidak boleh turun."
+        },
+        {
+          "mistake": "Mengira slice berangka rendah pasti dilayani buruk.",
+          "fix": "Bandingkan dengan batas yang dapat dicapai sebelum memperbaiki model."
+        }
+      ],
+      "summary": [
+        "Ambang bersama dapat memberi TPR dan FPR berbeda antar kelompok, dan menyamakannya memindahkan biaya.",
+        "Pola nilai kosong adalah slice yang perlu dipantau porsinya.",
+        "Bandingkan versi model slice demi slice, bukan hanya secara agregat.",
+        "Bandingkan slice rendah dengan batas yang dapat dicapai sebelum memperbaiki model."
+      ],
+      "further_reading": [],
+      "notebook": {
+        "cells": [
+          {
+            "type": "text",
+            "source": "# Slice dalam praktik: ambang per kelompok, nilai kosong, perbandingan versi, dan batas yang dapat dicapai"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat dua kelompok dengan hubungan fitur yang sama tetapi laju positif dasar berbeda, kelompok dua sebesar tiga puluh persen data dengan laju lebih rendah. Dibandingkan TPR dan FPR tiap kelompok pada ambang bersama nol koma lima dengan ambang per kelompok yang menyamakan TPR sekitar nol koma delapan pada data validasi, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nprint(\"dua kelompok dengan laju positif dasar berbeda dan hubungan fitur yang sama, TPR dan FPR per kelompok pada ambang bersama lawan ambang per kelompok yang menyamakan TPR pada nol koma delapan di data validasi, rata rata sepuluh ulangan\")\nprint(\"cara | TPR kelompok satu | FPR kelompok satu | TPR kelompok dua | FPR kelompok dua\")\nres = {\"ambang bersama nol koma lima\": [], \"ambang per kelompok\": []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        g = (r.random(n) < 0.3).astype(int)\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4]) + np.where(g == 1, -1.2, 0.0)\n        return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\n    X, y, g = buat(4000); Xv, yv, gv = buat(10000); Xt, yt, gt = buat(20000)\n    m = LogisticRegression(max_iter=500).fit(np.hstack([X, g[:, None]]), y)\n    pv = m.predict_proba(np.hstack([Xv, gv[:, None]]))[:, 1]; pt = m.predict_proba(np.hstack([Xt, gt[:, None]]))[:, 1]\n    th = {}\n    for k in (0, 1):\n        pos = np.sort(pv[(gv == k) & (yv == 1)])\n        th[k] = pos[int(0.2 * len(pos))]\n    row1, row2 = [], []\n    for k in (0, 1):\n        mk = gt == k\n        for nama, t in ((\"ambang bersama nol koma lima\", 0.5), (\"ambang per kelompok\", th[k])):\n            pr = pt[mk] > t; yy = yt[mk]\n            res[nama].append((k, pr[yy == 1].mean(), pr[yy == 0].mean()))\nfor nama, v in res.items():\n    v = np.array(v)\n    a = [v[v[:, 0] == k][:, 1:].mean(axis=0) for k in (0, 1)]\n    print(nama, round(float(a[0][0]), 3), round(float(a[0][1]), 3), round(float(a[1][0]), 3), round(float(a[1][1]), 3))"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat data dengan tiga fitur yang masing masing kosong secara acak dengan peluang nol koma dua, mengisi nilai kosong dengan rata rata latih, dan menghitung AUC menurut banyak fitur kosong pada tiap butir uji, bersama porsi data tiap slice. Rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"slice menurut banyaknya fitur yang kosong: tiga fitur masing masing kosong secara acak dengan peluang nol koma dua, diisi rata rata latih, AUC per slice dan ukurannya, rata rata sepuluh ulangan\")\nprint(\"banyak fitur kosong | porsi data | AUC\")\nres = {}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        X = r.normal(0, 1, (n, 3))\n        z = X @ np.array([1.0, 0.8, 0.6])\n        y = (r.random(n) < 1 / (1 + np.exp(-z))).astype(int)\n        kosong = r.random((n, 3)) < 0.2\n        return X, y, kosong\n    X, y, k = buat(4000); Xt, yt, kt = buat(20000)\n    Xk = np.where(k, np.nan, X); Xtk = np.where(kt, np.nan, Xt)\n    rata = np.nanmean(Xk, axis=0)\n    A = np.where(np.isnan(Xk), rata, Xk); B = np.where(np.isnan(Xtk), rata, Xtk)\n    p = LogisticRegression(max_iter=500).fit(A, y).predict_proba(B)[:, 1]\n    n = kt.sum(1)\n    for c in (0, 1, 2):\n        mk = (n == c) if c < 2 else (n >= 2)\n        res.setdefault(c, []).append((mk.mean(), roc_auc_score(yt[mk], p[mk])))\nfor c, v in res.items():\n    print(c if c < 2 else \"dua atau lebih\", *[round(float(a), 3) for a in np.mean(v, axis=0)])"
+          },
+          {
+            "type": "text",
+            "source": "Kode membandingkan regresi logistik sebagai versi lama dan boosting sebagai versi baru pada data dengan dua kelompok. Dihitung AUC agregat dan AUC pada delapan slice, dua kelompok dikali empat kuantil fitur nomor tiga, pada dua puluh ribu butir uji, satu pembangkitan tunggal. Dihitung berapa slice yang memburuk lebih dari satu poin."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.ensemble import GradientBoostingClassifier\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"model lama regresi logistik dan model baru boosting dibandingkan secara agregat dan pada delapan slice, dua kelompok kali empat kuantil fitur tiga, empat ribu butir latih dan dua puluh ribu butir uji, satu pembangkitan tunggal, slice yang memburuk lebih dari satu poin\")\nr = np.random.default_rng(3)\ndef buat(n):\n    g = (r.random(n) < 0.3).astype(int)\n    X = r.normal(0, 1, (n, 5))\n    z = np.where(g == 1, X[:, :3] @ np.array([0.4, 0.8, 0.6]), X[:, :3] @ np.array([1.0, 0.8, 0.6]) + 0.8 * np.sin(2 * X[:, 3]))\n    return X, (r.random(n) < 1 / (1 + np.exp(-z))).astype(int), g\nX, y, g = buat(4000); Xt, yt, gt = buat(20000)\nF = lambda X, g: np.hstack([X, g[:, None]])\npl = LogisticRegression(max_iter=500).fit(F(X, g), y).predict_proba(F(Xt, gt))[:, 1]\npb = GradientBoostingClassifier(n_estimators=80, max_depth=3, random_state=0).fit(F(X, g), y).predict_proba(F(Xt, gt))[:, 1]\nprint(\"AUC agregat lama\", round(roc_auc_score(yt, pl), 3), \"baru\", round(roc_auc_score(yt, pb), 3))\nbatas = np.quantile(Xt[:, 3], [0.25, 0.5, 0.75]); kb = np.digitize(Xt[:, 3], batas)\nburuk = 0\nprint(\"kelompok | kuantil | ukuran | AUC lama | AUC baru | perubahan\")\nfor k in (0, 1):\n    for q in range(4):\n        mk = (gt == k) & (kb == q)\n        a, b = roc_auc_score(yt[mk], pl[mk]), roc_auc_score(yt[mk], pb[mk])\n        buruk += int(b < a - 0.01)\n        print(k, q, int(mk.sum()), round(a, 3), round(b, 3), round(b - a, 3))\nprint(\"slice yang memburuk lebih dari satu poin\", buruk, \"dari delapan\")"
+          },
+          {
+            "type": "text",
+            "source": "Kode membuat dua kelompok dengan hubungan dasar sama tetapi label kelompok B lebih berderau. AUC model dibandingkan dengan AUC pemodel sempurna yang memakai peluang sebenarnya pada tiap kelompok, dua puluh ribu butir uji, rata rata sepuluh ulangan."
+          },
+          {
+            "type": "code",
+            "source": "import math\nimport random\nimport numpy as np\nimport warnings\nwarnings.filterwarnings(\"ignore\")\n\nfrom sklearn.linear_model import LogisticRegression\nfrom sklearn.metrics import roc_auc_score\nprint(\"kelompok B memiliki label yang lebih berderau, hubungan dasar sama, AUC model dibandingkan dengan AUC pemodel sempurna yang mengetahui peluang sebenarnya, rata rata sepuluh ulangan\")\nprint(\"kelompok | AUC model | AUC pemodel sempurna | selisih\")\nres = {0: [], 1: []}\nfor s in range(10):\n    r = np.random.default_rng(s)\n    def buat(n):\n        g = (r.random(n) < 0.3).astype(int)\n        X = r.normal(0, 1, (n, 4))\n        z = X @ np.array([1.0, 0.8, 0.6, 0.4])\n        ps = 1 / (1 + np.exp(-z))\n        pn = np.where(g == 1, 0.5 + (ps - 0.5) * 0.4, ps)\n        return X, (r.random(n) < pn).astype(int), g, pn\n    X, y, g, _ = buat(4000); Xt, yt, gt, pn = buat(20000)\n    p = LogisticRegression(max_iter=500).fit(X, y).predict_proba(Xt)[:, 1]\n    for k in (0, 1):\n        mk = gt == k\n        res[k].append((roc_auc_score(yt[mk], p[mk]), roc_auc_score(yt[mk], pn[mk])))\nfor k, v in res.items():\n    a = np.mean(v, axis=0)\n    print(k, round(float(a[0]), 3), round(float(a[1]), 3), round(float(a[1] - a[0]), 3))"
+          }
+        ]
+      }
+    }
+  ],
+  "video": {
+    "needed": false,
+    "kind": "none",
+    "reason": "Isi modul berupa konsep dan kode yang cukup jelas dalam teks.",
+    "brief": []
+  },
+  "references": [
+    {
+      "book": "Designing Machine Learning Systems (Chip Huyen)",
+      "chapters": "bab 5"
+    }
+  ]
+}
